@@ -1,0 +1,37 @@
+# Fichiers recrees par Unreal
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
+
+# Fichiers recrees par Visual Studio
+.vs/
+.vsconfig
+*.sln
+*.slnx
+*.suo
+*.VC.db
+*.VC.opendb
+
+# Enregistrements d origine : lourds, a retelecharger (voir Sons/A-TELECHARGER.md). Sons/Prets est garde.
+Sons/*.wav
+Sons/*.zip
+
+# Version a envoyer a un ami (Tools/pour-un-ami.ps1)
+Envois/
+
+# La partie du joueur
+Partie/
+
+# Relief et photos swisstopo : lourds, a retelecharger avec Tools/download-relief.sh
+Monde/Source/
+# Scans telecharges : Tools/download-scans.sh
+Decor/Source/
+
+# Reglages propres a chaque joueur (volumes, volant)
+Reglages/
+
+__pycache__/
