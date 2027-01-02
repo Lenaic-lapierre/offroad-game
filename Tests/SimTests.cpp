@@ -18,6 +18,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace offroad;
@@ -467,7 +468,7 @@ namespace
 		std::optional<Item> Shaft = MakeItem("arbre_arriere");
 		New.Install(Slot::RearShaft, Shaft, Garage);
 		int Missing = 0;
-		for (int I = 0; I < SlotCount; ++I) { Missing += static_cast<Slot>(I) != Slot::Engine && !Old.Part(static_cast<Slot>(I)) ? 1 : 0; }
+		for (int I = 0; I < SlotCount; ++I) { Missing += static_cast<Slot>(I) != Slot::Engine && I < static_cast<int>(Slot::ChainFL) && !Old.Part(static_cast<Slot>(I)) ? 1 : 0; }
 		Expect(Missing == 0 && Old.Motor.HasBlock() && Old.Motor.Piston(3), "la jeep de depart est complete");
 		const double OldHp = Old.Motor.Peak().PowerHp, NewHp = New.Motor.Peak().PowerHp;
 		const int OldSlope = MaxSlope(Old, MakeGravel(), FourByFour(true)), NewSlope = MaxSlope(New, MakeGravel(), FourByFour(true));
@@ -1361,6 +1362,281 @@ namespace
 		Expect(!StateIO::Read(Other, State) && StateIO::Layout(Other) == StateIO::Layout(First.Car), "un etat coupe est refuse sans rien changer");
 	}
 
+	// --- Pieces --------------------------------------------------------------------
+
+	// Met une piece de ce type a un emplacement, a la place de l'ancienne.
+	void Fit(Jeep& Car, Slot Where, const char* Id, double Condition = 1.0)
+	{
+		std::optional<Item> Old, New = MakeItem(Id, Condition);
+		Car.Remove(Where, Old, Garage);
+		Expect(New.has_value() && New->Spec && Car.Install(Where, New, Garage) == WorkResult::Ok, std::string("monter ") + Id);
+	}
+	void FitAll(Jeep& Car, const char* Wheel, const char* Chain = nullptr)
+	{
+		for (int W = 0; W < WheelCount; ++W) { Fit(Car, WheelSlot(W), Wheel); if (Chain) { Fit(Car, ChainSlot(W), Chain); } }
+	}
+
+	// La meme jeep, avec tout ce qu'il y a de mieux.
+	Jeep MakeRallyJeep(const char* Tag, int Bore)
+	{
+		Jeep Car = Jeep::MakeStarter();
+		const std::string B = Tag, Piston = "piston_" + std::to_string(Bore) + "_sport";
+		for (int W = 0; W < WheelCount; ++W) { std::optional<Item> Off; Car.Remove(WheelSlot(W), Off, Garage); }
+		for (const Slot S : { Slot::RearShaft, Slot::FrontShaft, Slot::TransferCase, Slot::Gearbox, Slot::Radiator, Slot::FrontAxle, Slot::RearAxle }) { std::optional<Item> Off; Car.Remove(S, Off, Garage); }
+		for (int W = 0; W < WheelCount; ++W)
+		{
+			std::optional<Item> Off;
+			Car.Remove(DamperSlot(W), Off, Garage);
+			Fit(Car, SpringSlot(W), "ressort_sport");
+			Fit(Car, DamperSlot(W), "amortisseur_sport");
+			Fit(Car, BrakeSlot(W), "frein_sport");
+		}
+		EngineBuild Old, New = Assemble(("bloc_" + B + "_sport").c_str(), ("culasses_" + B + "_sport").c_str(), Piston.c_str(), "admission_sport", "echappement_sport", "turbo_sport");
+		Expect(Car.RemoveEngine(Old, GarageFloor) == WorkResult::Ok && Car.InstallEngine(New, GarageFloor) == WorkResult::Ok, "moteur sport dans la jeep");
+		Fit(Car, Slot::FrontAxle, "pont_avant_sport");
+		Fit(Car, Slot::RearAxle, "pont_arriere_sport");
+		Fit(Car, Slot::Radiator, "radiateur_sport");
+		Fit(Car, Slot::Gearbox, "boite_sport");
+		Fit(Car, Slot::TransferCase, "transfert_sport");
+		Fit(Car, Slot::FrontShaft, "arbre_avant_sport");
+		Fit(Car, Slot::RearShaft, "arbre_arriere_sport");
+		FitAll(Car, "roue_rallye");
+		return Car;
+	}
+
+	// Chrono sur sol plat, l'air compris. Rend la vitesse ; note le temps pour 100 km/h et l'arret depuis 100.
+	struct Lap { double To100 = -1.0, Top = 0.0, StopM = 0.0, HotC = 0.0; };
+	Lap Chrono(const Jeep& Car, const Soil& Ground)
+	{
+		constexpr double Dt = 1.0 / 120.0;
+		Lap L;
+		Rig R(Car, Ground, 0);
+		R.Settle(Dt);
+		Controls In;
+		In.RearEngaged = true;
+		In.Throttle = 1.0;
+		const auto Air = [&] { R.Vx -= Dt * 0.9 * R.Vx * std::abs(R.Vx) / R.Car.ComputeMass().MassKg; };
+		double Before = 0.0;
+		for (double T = 0.0; T < 70.0; T += Dt)
+		{
+			const EngineMap Map = R.Car.Motor.BuildMap();
+			if (In.Gear < R.Car.GearCount() && R.Car.RpmInGear(In, In.Gear) > 0.94 * Map.MaxRpm) { ++In.Gear; }
+			R.Step(Dt, In);
+			Air();
+			if (L.To100 < 0.0 && R.Vx > 100.0 / 3.6) { L.To100 = T; }
+			if (T > 69.0) { Before = std::max(Before, R.Vx); }
+		}
+		L.Top = Before * 3.6;
+		R.Vx = 100.0 / 3.6;
+		In.Gear = 0;
+		In.Throttle = 0.0;
+		In.Brake = 1.0;
+		for (int W = 0; W < WheelCount; ++W) { L.HotC = std::max(L.HotC, R.Car.BrakeTempC(W)); }
+		const double From = R.X;
+		for (double T = 0.0; T < 20.0 && R.Vx > 0.3; T += Dt) { R.Step(Dt, In); Air(); }
+		L.StopM = R.X - From;
+		for (int W = 0; W < WheelCount; ++W) { L.HotC = std::max(L.HotC, R.Car.BrakeTempC(W)); }
+		return L;
+	}
+
+	void TestParts()
+	{
+		// Le catalogue se tient : chaque piece a un nom, une fiche, et trouve sa place.
+		std::map<std::string, int> Ids;
+		std::map<ItemKind, std::array<int, 3>> Grades;
+		bool Clean = true;
+		for (const ItemSpec& S : Catalogue())
+		{
+			++Ids[S.Id];
+			if (S.Kind == ItemKind::Misc) { continue; }
+			++Grades[S.Kind][static_cast<size_t>(S.Grade)];
+			Clean = Clean && S.MassKg > 0.0 && !S.Name.empty() && (S.Kind == ItemKind::CylinderHead || S.Kind >= ItemKind::FrontShaft || !StatLines(S).empty());
+			if (S.Kind == ItemKind::CylinderHead) { const ItemSpec* B = FindSpec(S.Fits); Clean = Clean && B && B->Kind == ItemKind::EngineBlock && B->Banks == S.Banks; }
+			if (S.Kind == ItemKind::EngineBlock) { Clean = Clean && FindSpec("piston_" + std::to_string(S.Bore)) && S.Cylinders <= EngineBuild::MaxCylinders; }
+		}
+		for (const auto& [Id, N] : Ids) { Clean = Clean && N == 1; }
+		bool Choice = true;
+		for (const auto& [Kind, N] : Grades) { Choice = Choice && N[0] + N[1] + N[2] >= 2 && (Kind == ItemKind::Chain || (N[0] > 0 && N[2] > 0)); }
+		std::printf("  %zu objets au catalogue, dont %zu sortes de pieces\n", Catalogue().size(), Grades.size());
+		Expect(Clean && Grades.size() == 18, "catalogue complet et sans doublon");
+		Expect(Choice, "chaque sorte de piece existe d'origine et en sport");
+		Expect(std::string(QualityLabel(MakeItem("bloc_v4_16", 0.45))) == "Usé" && std::string(QualityLabel(MakeItem("bloc_v4_16"))) == "Bon" && std::string(QualityLabel(MakeItem("bloc_v4_16_sport"))) == "Très bon", "use, bon, tres bon");
+		for (const char* Id : { "bloc_v6_35_sport", "ressort_sport", "ressort_rehausse", "frein_sport", "roue_cloutee", "chaines_neige", "boite_sport" })
+		{
+			std::printf("  %s :", FindSpec(Id)->Name.c_str());
+			for (const std::string& Line : StatLines(*FindSpec(Id))) { std::printf(" %s ;", Line.c_str()); }
+			std::printf("\n");
+		}
+
+		// Un moteur accepte la culasse de sa famille, d'origine ou sport, et elle seule.
+		{
+			EngineBuild E;
+			std::optional<Item> Hand = MakeItem("bloc_v6_28_sport");
+			E.InstallBlock(Hand, Garage);
+			Hand = MakeItem("culasses_v6_35");
+			Expect(E.Install(EngineSlot::Head, Hand, Garage) == WorkResult::DoesNotFit, "une culasse d'un autre moteur ne va pas");
+			Hand = MakeItem("culasses_v6_28");
+			Expect(E.Install(EngineSlot::Head, Hand, Garage) == WorkResult::Ok, "une culasse d'origine va sur le bloc sport de la meme famille");
+		}
+		std::printf("  %-44s%9s%15s%15s\n", "Moteur", "Poids", "Couple", "Puissance");
+		const std::tuple<const char*, const char*, const char*, int> Motors[] = { { "4", "bloc_4", "culasse_4", 98 }, { "6", "bloc_6", "culasse_6", 98 }, { "v4_16", "bloc_v4_16", "culasses_v4_16", 84 }, { "v4_23", "bloc_v4_23", "culasses_v4_23", 92 }, { "v6_28", "bloc_v6_28", "culasses_v6_28", 84 },
+			{ "v6_35", "bloc_v6_35", "culasses_v6_35", 92 }, { "v8_47", "bloc_v8_47", "culasses_v8_47", 92 }, { "v8", "bloc_v8", "culasses_v8", 101 }, { "v8_62", "bloc_v8_62", "culasses_v8_62", 101 } };
+		for (const auto& [Tag, Block, Head, Bore] : Motors)
+		{
+			const std::string P = "piston_" + std::to_string(Bore);
+			const EngineBuild Base = Assemble(Block, Head, P.c_str(), "admission_origine", "echappement_origine", nullptr);
+			const EngineBuild Sport = Assemble((std::string(Block) + "_sport").c_str(), (std::string(Head) + "_sport").c_str(), (P + "_sport").c_str(), "admission_sport", "echappement_sport", nullptr);
+			const EngineBuild Best = Assemble((std::string(Block) + "_sport").c_str(), (std::string(Head) + "_sport").c_str(), (P + "_sport").c_str(), "admission_sport", "echappement_sport", "turbo_sport");
+			PrintEngine((FindSpec(Block)->Name + ", d'origine").c_str(), Base);
+			PrintEngine("   sport", Sport);
+			PrintEngine("   sport, turbo sport", Best);
+			Expect(Sport.Peak().PowerHp > Base.Peak().PowerHp * 1.3 && Sport.MassKg() < Base.MassKg(), std::string("le sport est plus fort et plus leger : ") + Tag);
+			const EngineMap M = Best.BuildMap();
+			double Bar = 0.0;
+			for (double Rpm = 1000; Rpm < M.MaxRpm; Rpm += 100) { Bar = std::max(Bar, M.CylinderPressureBar(Rpm, M.TargetBoost(Rpm, 1.0))); }
+			Expect(Bar < 34.0, std::string("les pistons sport tiennent le turbo sport : ") + Tag);
+		}
+
+		// Chaines et pneus : la pente la plus raide, depuis l'arret, sur chaque sol.
+		const std::vector<std::pair<const char*, Soil>> Soils = { { "rocher", MakeRock() }, { "mouille", MakeSoil(GroundKind::Rock, 1.0) }, { "gravier", MakeGravel() }, { "terre", MakeDirt() }, { "boue", MakeMud() }, { "sable", MakeSand() }, { "neige", MakeSoil(GroundKind::Snow, 0.2) } };
+		struct Shoe { const char* Name; const char* Wheel; const char* Chain; };
+		const std::vector<Shoe> Shoes = { { "d'origine", "roue_origine", nullptr }, { "+ chaines a neige", "roue_origine", "chaines_neige" }, { "+ chaines renforcees", "roue_origine", "chaines_renforcees" }, { "etroit", "roue_etroite", nullptr }, { "large", "roue_large", nullptr },
+			{ "crampons", "roue_crampons", nullptr }, { "gomme tendre", "roue_tendre", nullptr }, { "hiver", "roue_hiver", nullptr }, { "cloute", "roue_cloutee", nullptr }, { "rallye", "roue_rallye", nullptr }, { "slick", "roue_slick", nullptr } };
+		std::vector<Jeep> Cars;
+		for (const Shoe& S : Shoes) { Cars.push_back(Jeep::MakeFrontDrive()); AddRearShaft(Cars.back()); FitAll(Cars.back(), S.Wheel, S.Chain); }
+		std::vector<std::vector<std::future<int>>> Jobs(Shoes.size());
+		for (size_t I = 0; I < Shoes.size(); ++I) { for (const auto& [Name, G] : Soils) { Jobs[I].push_back(std::async(std::launch::async, [&Car = Cars[I], &Ground = G] { return MaxSlope(Car, Ground, FourByFour(true), 1.0 / 60.0); })); } }
+		std::printf("  Pente maximale en 4x4 :%8s", "");
+		for (const auto& [Name, G] : Soils) { std::printf("%9s", Name); }
+		std::printf("\n");
+		std::vector<std::vector<int>> Best(Shoes.size());
+		for (size_t I = 0; I < Shoes.size(); ++I)
+		{
+			std::printf("    %-26s", Shoes[I].Name);
+			for (auto& Job : Jobs[I]) { Best[I].push_back(Job.get()); std::printf("%9d", Best[I].back()); }
+			std::printf("\n");
+		}
+		enum { Rock, WetRock, Gravel, Dirt, Mud, Sand, Snow };
+		Expect(Best[1][Snow] >= Best[0][Snow] + 8 && Best[2][Snow] >= Best[1][Snow], "sur la neige, les chaines changent tout");
+		Expect(Best[1][Mud] > Best[0][Mud], "dans la boue, les chaines aident");
+		Expect(Best[1][Rock] < Best[0][Rock] - 5 && Best[1][Gravel] < Best[0][Gravel], "sur le dur, les chaines glissent");
+		for (size_t I = 3; I < Shoes.size(); ++I) { Expect(Best[1][Snow] > Best[I][Snow], std::string("aucun pneu ne vaut une chaine sur la neige : ") + Shoes[I].Name); }
+		Expect(Best[8][Snow] > Best[7][Snow] && Best[7][Snow] > Best[0][Snow], "neige : cloute, puis hiver, puis pneu d'origine");
+		Expect(Best[5][Mud] > Best[0][Mud] && Best[10][Mud] < Best[0][Mud], "boue : les crampons aident, le slick non");
+
+		// Une chaine par roue : chacune se monte seule, a la main, loin de tout.
+		{
+			Jeep Car = Jeep::MakeFrontDrive();
+			std::optional<Item> Hand = MakeItem("chaines_neige"), Off;
+			const double R0 = Car.WheelRadius(2), Kg = Car.ComputeMass().MassKg;
+			Expect(Car.Install(ChainSlot(2), Hand, WorkContext{}) == WorkResult::Ok && !Hand, "une chaine se met sans cric ni outils");
+			Expect(Car.IsChained(2) && !Car.IsChained(0) && !Car.IsChained(1) && !Car.IsChained(3) && Car.WheelRadius(2) > R0 && Car.WheelRadius(3) == R0 && Car.ComputeMass().MassKg > Kg, "sur cette roue seulement");
+			Expect(Car.Remove(WheelSlot(2), Off, Garage) == WorkResult::Blocked, "la chaine s'enleve avant la roue");
+			Expect(Car.Remove(ChainSlot(2), Off, WorkContext{}) == WorkResult::Ok && !Car.IsChained(2), "et s'enleve a la main");
+			Hand = Off;
+			Off.reset();
+			Car.Remove(WheelSlot(2), Off, Garage);
+			Expect(Car.Install(ChainSlot(2), Hand, WorkContext{}) == WorkResult::NeedsWheel && Hand, "pas de chaine sans roue");
+
+			// Deux chaines a l'avant seulement : mieux que rien, moins bien que quatre.
+			Jeep Two = Jeep::MakeFrontDrive();
+			AddRearShaft(Two);
+			Jeep One = Two;
+			Fit(Two, ChainSlot(0), "chaines_neige");
+			Fit(Two, ChainSlot(1), "chaines_neige");
+			const int Half = MaxSlope(Two, Soils[Snow].second, FourByFour(true), 1.0 / 60.0);
+			std::printf("  Neige : sans chaine %d degres, deux a l'avant %d, quatre %d\n", Best[0][Snow], Half, Best[1][Snow]);
+			Expect(Half > Best[0][Snow] && Half < Best[1][Snow], "deux chaines aident a moitie");
+		}
+
+		// Usure : sur la neige a 40 km/h elle dure, sur la route a 90 km/h elle casse vite.
+		const auto Life = [](const Soil& G, double Ms, const char* Id)
+		{
+			Jeep Car = Jeep::MakeFrontDrive();
+			AddRearShaft(Car);
+			FitAll(Car, "roue_origine", Id);
+			Rig R(Car, G, 0);
+			R.Settle(1.0 / 60.0);
+			R.Vx = Ms;
+			Controls In;
+			In.Gear = 3;
+			In.RearEngaged = true;
+			double T = 0.0;
+			for (; T < 600.0 && R.Car.IsChained(0); T += 1.0 / 60.0) { In.Throttle = std::clamp(0.3 + 0.5 * (Ms - R.Vx), 0.0, 1.0); In.Brake = R.Vx > Ms + 1.0 ? 0.3 : 0.0; R.Step(1.0 / 60.0, In); R.Vx = Ms; }
+			return std::pair<double, double>(T, R.Car.Part(ChainSlot(0))->Condition);
+		};
+		const auto Slow = Life(Soils[Snow].second, 9.0, "chaines_neige"), Road = Life(MakeRock(), 9.0, "chaines_neige"), Fast = Life(MakeRock(), 25.0, "chaines_neige"), Strong = Life(MakeRock(), 25.0, "chaines_renforcees");
+		std::printf("  Chaine apres 10 min a 32 km/h : neige %.0f %%, route %.0f %%. A 90 km/h sur route : cassee en %.0f s, la renforcee en %.0f s\n", Slow.second * 100, Road.second * 100, Fast.first, Strong.first);
+		Expect(Slow.second > 0.99 && Road.second < 0.97 && Road.second > 0.6 && Fast.first > 30.0 && Fast.first < 400.0 && Strong.first > Fast.first * 1.4, "une chaine dure sur la neige et casse vite sur la route");
+
+		// La jeep d'origine, puis avec les meilleures pieces.
+		auto A = std::async(std::launch::async, [] { Jeep Car = Jeep::MakeFrontDrive(); AddRearShaft(Car); return Chrono(Car, MakeGravel()); });
+		const Jeep Rally = MakeRallyJeep("v4_16", 84), Rally6 = MakeRallyJeep("v6_28", 84), Rally8 = MakeRallyJeep("v8_62", 101);
+		auto B = std::async(std::launch::async, [&] { return Chrono(Rally, MakeGravel()); });
+		auto C = std::async(std::launch::async, [&] { return Chrono(Rally6, MakeGravel()); });
+		auto D = std::async(std::launch::async, [&] { return Chrono(Rally8, MakeGravel()); });
+		const auto Show = [](const char* Name, const Jeep& Car, const Lap& L) { const MassProperties M = Car.ComputeMass(); std::printf("  %-22s %4.0f kg, %3.0f ch, 0 a 100 km/h en %4.1f s, %3.0f km/h au plus, arret depuis 100 en %2.0f m (freins %.0f C), bascule a %.0f degres\n", Name, M.MassKg, Car.Motor.Peak().PowerHp, L.To100, L.Top, L.StopM, L.HotC, M.RolloverDeg()); };
+		Jeep Plain = Jeep::MakeFrontDrive();
+		AddRearShaft(Plain);
+		const Lap La = A.get(), Lb = B.get(), Lc = C.get(), Ld = D.get();
+		Show("Jeep d'origine", Plain, La);
+		Show("Tout sport, V4 1,6 L", Rally, Lb);
+		Show("Tout sport, V6 2,8 L", Rally6, Lc);
+		Show("Tout sport, V8 6,2 L", Rally8, Ld);
+		// Une voiture du championnat du monde : environ 380 ch, 1 260 kg, 0 a 100 sur terre en 4 s et demie, 190 a 200 km/h.
+		const double Hp = Rally.Motor.Peak().PowerHp, Kg = Rally.ComputeMass().MassKg;
+		Expect(Hp > 320.0 && Hp < 440.0 && Kg < 1350.0, "puissance et poids d'une voiture de rallye mondiale");
+		Expect(Lb.To100 > 3.2 && Lb.To100 < 5.0 && Lb.Top > 180.0 && Lb.Top < 215.0, "accelerations et pointe d'une voiture de rallye mondiale");
+		Expect(Lb.StopM < 0.8 * La.StopM && La.To100 > 2.5 * Lb.To100, "et la jeep d'origine est loin derriere");
+
+		// Freins : en longue descente, ceux d'origine chauffent et faiblissent, pas les sport.
+		const auto Descent = [](const char* Id)
+		{
+			Jeep Car = Jeep::MakeFrontDrive();
+			AddRearShaft(Car);
+			for (int W = 0; W < WheelCount; ++W)
+			{
+				std::optional<Item> Tyre;
+				Car.Remove(WheelSlot(W), Tyre, Garage);
+				Fit(Car, BrakeSlot(W), Id);
+				Car.Install(WheelSlot(W), Tyre, Garage);
+			}
+			Rig R(Car, MakeGravel(), -14);
+			R.Settle(1.0 / 60.0);
+			Controls In;
+			In.Gear = 0;
+			R.Vx = 19.0;
+			for (double T = 0.0; T < 240.0; T += 1.0 / 60.0) { In.Brake = std::clamp(0.3 + 0.4 * (R.Vx - 19.0), 0.0, 1.0); R.Step(1.0 / 60.0, In); }
+			return std::pair<double, double>(R.Car.BrakeTempC(0), R.Car.BrakeFade(0));
+		};
+		const auto Weak = Descent("frein_origine"), Good = Descent("frein_sport");
+		std::printf("  4 min de descente a 25 %% et 68 km/h, frein seul : origine %.0f C et %.0f %% de force, sport %.0f C et %.0f %%\n", Weak.first, Weak.second * 100, Good.first, Good.second * 100);
+		Expect(Weak.second < 0.95 && Good.second == 1.0, "les freins d'origine fatiguent en longue descente, pas les sport");
+		{
+			Jeep Car = Jeep::MakeFrontDrive();
+			std::optional<Item> Off;
+			Car.Remove(WheelSlot(0), Off, Garage);
+			Off.reset();
+			Expect(Car.Remove(BrakeSlot(0), Off, Field) == WorkResult::Ok && Off->Spec->Id == "frein_origine", "un frein se change au cric, avec les outils");
+		}
+
+		// Une ancienne partie, d'avant les freins et les chaines.
+		{
+			Jeep Car = Jeep::MakeStarter(), Other = Jeep::MakeFrontDrive();
+			Bytes New, Old;
+			Fit(Car, ChainSlot(1), "chaines_renforcees", 0.5);
+			StateIO::Write(Car, New);
+			Expect(StateIO::Read(Other, New) && Other.IsChained(1) && !Other.IsChained(0), "les chaines s'enregistrent");
+			// Ce qui suit les vingt premiers emplacements est ecrit a la fin : on le coupe.
+			Bytes Tail;
+			ByteWriter W(Tail);
+			W.Whole(SlotCount - FirstSlots, 1);
+			for (int I = FirstSlots; I < SlotCount; ++I) { StateIO::Put(W, Car.Part(static_cast<Slot>(I))); }
+			Old.assign(New.begin(), New.end() - static_cast<std::ptrdiff_t>(Tail.size() + 8 * WheelCount));
+			Expect(StateIO::Read(Other, Old) && Other.Part(BrakeSlot(3)) && Other.Part(BrakeSlot(3))->Spec->Id == "frein_origine" && !Other.Part(ChainSlot(1)), "une ancienne partie recoit ses freins, et aucune chaine");
+		}
+	}
+
 	// Garee dans une pente, moteur coupe : le frein a main tient, sans que la jeep descende peu a peu.
 	void TestParking()
 	{
@@ -1734,16 +2010,18 @@ namespace
 	}
 }
 
-int main()
+int main(int argc, char** argv)
 {
+	const std::string Only = argc > 1 ? argv[1] : "";
 	const std::pair<const char*, void (*)()> Tests[] = {
 		{ "Inventaire", TestInventory }, { "Heure", TestDaylight }, { "Brume", TestMist }, { "Volant", TestSteering }, { "Objets a deux", TestSharedThings }, { "Atelier", TestWorkshop }, { "Moteur", TestEngine }, { "Poids", TestWeight }, { "Jeep de depart", TestStarter }, { "Degats", TestDamage },
 		{ "Suspension", TestSuspension }, { "Pentes", TestSlopes }, { "Creusement", TestDigging }, { "Eau dans le sol", TestWater }, { "Repartir", TestRestart }, { "Traces", TestTracks }, { "Gue", TestFording }, { "Boite de vitesses", TestGearbox },
 		{ "Differentiels", TestDifferentials },
 		{ "Temperature", TestHeat }, { "Conduite normale", TestNormalDriving },
-		{ "Pas de temps", TestTimeStep }, { "Sol a deux", TestSharedGround }, { "Jeep vue de loin", TestRemoteJeep }, { "Jeep qui change de main", TestJeepState }, { "Garee dans la pente", TestParking }, { "Partie enregistree", TestSave }, { "Poussiere et fumee", TestSpray }, { "Flaques", TestPools }, { "Route en beton", TestConcrete }, { "Cout", TestCost } };
+		{ "Pas de temps", TestTimeStep }, { "Sol a deux", TestSharedGround }, { "Jeep vue de loin", TestRemoteJeep }, { "Jeep qui change de main", TestJeepState }, { "Garee dans la pente", TestParking }, { "Pieces", TestParts }, { "Partie enregistree", TestSave }, { "Poussiere et fumee", TestSpray }, { "Flaques", TestPools }, { "Route en beton", TestConcrete }, { "Cout", TestCost } };
 	for (const auto& Test : Tests)
 	{
+		if (!Only.empty() && Only != Test.first) { continue; }
 		const auto T0 = std::chrono::steady_clock::now();
 		std::printf("%s\n", Test.first);
 		Test.second();

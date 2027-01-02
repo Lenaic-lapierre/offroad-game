@@ -42,14 +42,14 @@ namespace offroad
 	double EngineMap::CylinderPressureBar(double Rpm, double BoostBar) const
 	{
 		// Remplissage : bon au milieu, moins bon aux extremes.
-		const double X = (Rpm - tuning::FillBestRpm) / tuning::FillSpreadRpm;
+		const double X = (Rpm - BestRpm) / SpreadRpm;
 		const double Fill = std::max(0.0, 1.0 - X * X);
 		// L'air comprime est aussi plus chaud : on n'en gagne qu'une partie.
 		const double Density = 1.0 + BoostBar * tuning::BoostGain;
 		// Au-dela de ce que l'admission et l'echappement laissent passer, ca plafonne.
 		const double Load = AirDemandLps(Rpm) * Density / BreathingLps;
 		const double Choke = 1.0 / std::sqrt(std::sqrt(1.0 + Load * Load * Load * Load));
-		return tuning::BasePressureBar * Fill * Density * Choke;
+		return tuning::BasePressureBar * Compression * Fill * Density * Choke;
 	}
 
 	double EngineMap::Torque(double Rpm, double BoostBar) const
@@ -140,7 +140,7 @@ namespace offroad
 		if (Hand->Spec->Kind != KindOf(Where)) { return WorkResult::WrongPart; }
 		std::optional<Item>& Target = Parts[static_cast<int>(Where)];
 		if (Target) { return WorkResult::SlotTaken; }
-		if (!BlockItem || (!Hand->Spec->Fits.empty() && Hand->Spec->Fits != BlockItem->Spec->Id))
+		if (!BlockItem || (!Hand->Spec->Fits.empty() && Hand->Spec->Fits != BlockItem->Spec->Fits))
 		{
 			return WorkResult::DoesNotFit;
 		}
@@ -221,6 +221,8 @@ namespace offroad
 		Map.DisplacementL = Base.DisplacementL;
 		Map.MaxRpm = Base.MaxRpm;
 		Map.Inertia = Base.Inertia;
+		Map.BestRpm = Base.BestRpm;
+		Map.SpreadRpm = Base.SpreadRpm;
 		Map.Cylinders = Base.Cylinders;
 
 		int Firing = 0;
@@ -237,6 +239,8 @@ namespace offroad
 		const auto& Turbo = Part(EngineSlot::Turbo);
 		Map.Health = Head ? tuning::BlockHealth(BlockItem->Condition) * tuning::HeadHealth(Head->Condition) : 0.0;
 
+		if (Head) { Map.Compression = Head->Spec->Quality; }
+
 		if (Intake)
 		{
 			const double In = Intake->Spec->FlowLps * tuning::FilterHealth(Intake->Condition);
@@ -247,6 +251,7 @@ namespace offroad
 		{
 			Map.MaxBoostBar = Turbo->Spec->BoostBar * tuning::TurboHealth(Turbo->Condition);
 			Map.SpoolLps = Turbo->Spec->SpoolLps;
+			Map.LagS = Turbo->Spec->LagS;
 		}
 		// Il faut une admission et au moins la moitie des cylindres.
 		Map.Runs = Map.Health > 0.0 && Intake && Firing * 2 >= Base.Cylinders;

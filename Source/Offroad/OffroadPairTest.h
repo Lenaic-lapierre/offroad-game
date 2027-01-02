@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "InputCoreTypes.h"
+#include "OffroadBodywork.h"
 #include "OffroadPairTest.generated.h"
 
 // Deux jeux sur le meme PC, comme deux amis : l'un ouvre sa partie, l'autre le rejoint, et ils conduisent
@@ -29,8 +30,11 @@ private:
 	void LookAt(const FVector& Target);
 	void StandBy(double X, double Y, const FVector& Target);   // repere de la jeep
 	void GoTo(const char* Id);
+	int32 ExhibitIndex() const;
+	void ToExhibit();
 	bool Holds(const class AOffroadCharacter* Who, const char* Id) const;
 	bool OnGround(const char* Id) const;
+	const FJeepPaint::FCoat& CoatOf(EPanel Panel) const;
 	bool InTrunk(const char* Id) const;
 	void Drag(const FVector2D& From, const FVector2D& To);
 	// Vrai une seule fois, quand le temps partage depasse At.

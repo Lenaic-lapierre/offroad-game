@@ -12,7 +12,8 @@
 param([int]$Lag = 0, [int]$Jitter = 0, [int]$Loss = 0, [int]$Port = 7787, [string]$Name = 'deux', [switch]$Leave, [switch]$Close, [switch]$Things, [switch]$Far, [ValidateSet('', 'hote', 'invite')][string]$Images = '')
 
 $root = Split-Path $PSScriptRoot -Parent
-$engine = (Get-ItemProperty 'HKCU:\SOFTWARE\Epic Games\Unreal Engine\Builds').'5.8'
+$engine = (Get-ItemProperty 'HKCU:\SOFTWARE\Epic Games\Unreal Engine\Builds' -ErrorAction SilentlyContinue).'5.8'
+if (-not $engine) { $engine = (Get-ItemProperty 'HKLM:\SOFTWARE\EpicGames\Unreal Engine\5.8').InstalledDirectory }
 $editor = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
 $logs = Join-Path $root 'Saved\Logs'
 foreach ($side in 'hote', 'invite') { Remove-Item "$logs\$Name-$side.log", "$logs\$Name-$side.csv", "$logs\$Name-depart.txt" -ErrorAction SilentlyContinue }
@@ -21,7 +22,7 @@ $least = if ($Leave -or $Things) { 1 } else { 2 }   # comparaisons du sol attend
 $bad = if ($Lag -or $Loss) { "-PktLag=$Lag -PktLagVariance=$Jitter -PktLoss=$Loss" } else { '' }
 if ($Leave) { $bad += ' -OffroadPairLeave' }
 if ($Close) { $bad += ' -OffroadPairClose' }
-if ($Things) { $bad += ' -OffroadPairThings' }
+if ($Things) { $bad += ' -OffroadPairThings -OffroadPlacePieces' }
 if ($Far) { $bad += ' -OffroadPairFar' } else { $bad += ' -OffroadTerrainEssai' }
 if ($Images) { $bad += ' -OffroadPairSlow' }
 function Start-Side([string]$side) {

@@ -463,7 +463,7 @@ namespace offroad
 	void StateIO::Write(const Jeep& Car, Bytes& Out)
 	{
 		ByteWriter W(Out);
-		for (const auto& Part : Car.Parts) { Put(W, Part); }
+		for (int I = 0; I < FirstSlots; ++I) { Put(W, Car.Parts[I]); }
 		PutMotor(W, Car.Motor);
 		PutGrid(W, Car.Trunk);
 		PutGrid(W, Car.GloveBox);
@@ -472,6 +472,10 @@ namespace offroad
 		for (const Jeep::WheelState& S : Car.Wheels) { for (const double V : { S.Omega, S.StretchX, S.StretchY, S.SinkM }) { W.F64(V); } }
 		for (const double V : { Car.TyrePressureBar, Car.Rpm, Car.TempC, Car.Boost, Car.UnderS, Car.DryS, Car.RadiatorWetness }) { W.F64(V); }
 		W.Whole(Car.Drowned ? 1 : 0, 1);
+		// Ajoutes apres coup, donc a la fin : une ancienne partie s'arrete ici.
+		W.Whole(SlotCount - FirstSlots, 1);
+		for (int I = FirstSlots; I < SlotCount; ++I) { Put(W, Car.Parts[I]); }
+		for (const Jeep::WheelState& S : Car.Wheels) { W.F64(S.BrakeC); }
 	}
 
 	bool StateIO::Read(Jeep& Car, const Bytes& In)
@@ -480,7 +484,7 @@ namespace offroad
 		Jeep New = Car;
 		ByteReader R(In.data(), In.size());
 		bool Ok = true;
-		for (auto& Part : New.Parts) { Ok = Ok && Get(R, Part); }
+		for (int I = 0; I < FirstSlots; ++I) { Ok = Ok && Get(R, New.Parts[I]); }
 		Ok = Ok && GetMotor(R, New.Motor);
 		Ok = Ok && GetGrid(R, New.Trunk) && GetGrid(R, New.GloveBox);
 		New.Roof.Contents.clear();
@@ -494,6 +498,24 @@ namespace offroad
 		for (Jeep::WheelState& S : New.Wheels) { for (double* V : { &S.Omega, &S.StretchX, &S.StretchY, &S.SinkM }) { *V = R.F64(); } }
 		for (double* V : { &New.TyrePressureBar, &New.Rpm, &New.TempC, &New.Boost, &New.UnderS, &New.DryS, &New.RadiatorWetness }) { *V = R.F64(); }
 		New.Drowned = R.Whole(1, false) != 0;
+		for (int I = FirstSlots; I < SlotCount; ++I) { New.Parts[I].reset(); }
+		for (Jeep::WheelState& S : New.Wheels) { S.BrakeC = 20.0; }
+		if (Ok && R.Good() && R.Done())
+		{
+			// Une partie d'avant : ses freins faisaient partie de la caisse. Des numeros a part, pour ne jamais prendre celui d'un objet pas encore relu.
+			for (int W = 0; W < WheelCount; ++W) { New.Parts[static_cast<int>(BrakeSlot(W))] = Item{ 0x70000000u + static_cast<std::uint32_t>(W), FindSpec("frein_origine"), 0.82 }; }
+		}
+		else
+		{
+			const std::int64_t More = R.Whole(1, false);
+			for (std::int64_t I = 0; I < More && Ok; ++I)
+			{
+				std::optional<Item> One;
+				Ok = Get(R, One);
+				if (Ok && I < SlotCount - FirstSlots) { New.Parts[static_cast<size_t>(FirstSlots + I)] = One; }
+			}
+			for (Jeep::WheelState& S : New.Wheels) { S.BrakeC = R.F64(); }
+		}
 		if (!Ok || !R.Good() || !R.Done()) { return false; }
 		Car = New;
 		return true;

@@ -184,6 +184,7 @@ void AOffroadLink::Handle(FPeer& From, EMessage Kind, const Bytes& Message)
 			Jeep->WriteState(State);
 			SendTo(From, EMessage::State, State);
 		}
+		SendPaint(&From);
 		SendThings(&From);
 		WeatherTimer = 1.0;
 		return;
@@ -286,6 +287,7 @@ void AOffroadLink::Handle(FPeer& From, EMessage Kind, const Bytes& Message)
 	case EMessage::Done:
 	case EMessage::Bag:
 	case EMessage::NoiseAt:
+	case EMessage::Paint:
 		bOk = HandleShared(From, Kind, Message);
 		break;
 
@@ -403,6 +405,7 @@ void AOffroadLink::GiveHand(FPeer& To)
 	SendJournal();   // une empreinte de la physique a pu se glisser juste avant
 	SendNoises();
 	SendState();
+	SendPaint();
 	SendThings();
 	Move.Hand = static_cast<uint8>(HandCount + 1);
 	Bytes Data;
@@ -426,6 +429,7 @@ void AOffroadLink::HoldHand(const JeepMove& Move)
 	bAwaitsGround = false;
 	Jeep->TakeOver(Move);
 	SeenThings = 0;
+	SeenPaint.Reset();
 	FScopeLock Lock(&Terrain->GroundLock);
 	Terrain->Shared.SetWatched(true);
 	Terrain->Shared.SetHand(true);
@@ -511,6 +515,7 @@ void AOffroadLink::ShareChanges()
 {
 	if (!bHand || !IsLinked()) { return; }
 	if (Jeep->Layout() != SeenLayout) { SendState(); }
+	SendPaint();
 	SendThings();
 }
 

@@ -14,6 +14,7 @@
 #include "Misc/ScopeLock.h"
 #include "Offroad.h"
 #include "OffroadBody.h"
+#include "OffroadBodywork.h"
 #include "OffroadCharacter.h"
 #include "OffroadGameState.h"
 #include "OffroadGarage.h"
@@ -25,6 +26,7 @@
 #include "OffroadMap.h"
 #include "OffroadSession.h"
 #include "OffroadSpray.h"
+#include "OffroadShowroom.h"
 #include "OffroadTerrain.h"
 #include "UnrealClient.h"
 
@@ -346,6 +348,21 @@ void AOffroadPairTest::StandBy(double X, double Y, const FVector& Target)
 	LookAt(Target);
 }
 
+int32 AOffroadPairTest::ExhibitIndex() const
+{
+	const AOffroadShowroom* Show = AOffroadShowroom::Get(GetWorld());
+	return Show ? Show->GetExhibits().IndexOfByPredicate([](const AOffroadShowroom::FExhibit& E) { return E.Spec->Id == "chaines_neige"; }) : -1;
+}
+
+void AOffroadPairTest::ToExhibit()
+{
+	const AOffroadShowroom* Show = AOffroadShowroom::Get(GetWorld());
+	if (!Show) { return; }
+	const FVector There = Show->Where(ExhibitIndex()) * 0.01;
+	MeIn(GetWorld())->SetActorLocation(AOffroadTerrain::OnGround(There.X, There.Y + 1.4, 92.0), false, nullptr, ETeleportType::ResetPhysics);
+	LookAt(Show->Where(ExhibitIndex()));
+}
+
 void AOffroadPairTest::GoTo(const char* Id)
 {
 	AOffroadCharacter* Me = MeIn(GetWorld());
@@ -362,6 +379,8 @@ void AOffroadPairTest::GoTo(const char* Id)
 }
 
 bool AOffroadPairTest::Holds(const AOffroadCharacter* Who, const char* Id) const { return Who && Who->Inventory.Hands && Who->Inventory.Hands->Spec->Id == Id; }
+
+const FJeepPaint::FCoat& AOffroadPairTest::CoatOf(EPanel Panel) const { return GetWorld()->GetGameState<AOffroadGameState>()->Jeep->GetBodywork()->GetPaint().Of[static_cast<int32>(Panel)]; }
 
 bool AOffroadPairTest::OnGround(const char* Id) const
 {
@@ -408,7 +427,7 @@ void AOffroadPairTest::NoteThings()
 		if (It->IsLocallyControlled() || Side == TEXT("hote")) { List(*FString::Printf(TEXT("joueur%d"), It->GetNumber()), It->Inventory.Everything()); }
 	}
 	Bytes Unused;
-	UE_LOG(LogOffroad, Display, TEXT("A DEUX : empreinte %llx %llx"), Valley->Link->WriteThings(Unused), Valley->Jeep->Layout());
+	UE_LOG(LogOffroad, Display, TEXT("A DEUX : empreinte %llx %llx %s"), Valley->Link->WriteThings(Unused), Valley->Jeep->Layout(), *BytesToHex(Valley->Jeep->GetBodywork()->GetPaint().Write().GetData(), FJeepPaint::Panels + 1));
 }
 
 void AOffroadPairTest::ThingsHost()
@@ -430,6 +449,7 @@ void AOffroadPairTest::ThingsHost()
 		if (bWon) { Tap(EKeys::G); }
 	}
 	if (Once(8.8)) { Check(OnGround("sangles") && !Me->Inventory.Hands, TEXT("les sangles sont reposees")); StandBy(235, -70, Jeep->HoodLocation()); }
+	if (Once(9.75)) { Check(Holds(Friend(), "chaines_neige"), TEXT("mon ami a pris une chaine sur la place des pieces")); }
 	if (Once(9.3)) { Tap(EKeys::E); }
 	if (Once(9.8)) { StandBy(230, 150, Jeep->PartLocation(Slot::Radiator)); }
 	if (Once(12.4)) { Check(!Jeep->Sim.Part(Slot::Radiator) && Holds(Friend(), "radiateur_origine"), TEXT("mon ami a demonte le radiateur")); }
@@ -444,7 +464,9 @@ void AOffroadPairTest::ThingsHost()
 	if (Once(19.0)) { Check(Jeep->Sim.Part(Slot::Radiator).has_value(), TEXT("je le remonte")); }
 	if (Once(25.0)) { Check(Jeep->IsOnLift(), TEXT("mon ami a leve la jeep sur le pont")); }
 	if (Once(27.0)) { Check(!Jeep->Sim.Part(Slot::WheelFL) && Holds(Friend(), "roue_origine"), TEXT("il a demonte une roue")); }
-	if (Once(33.6)) { Check(Jeep->GetHold() == AOffroadJeepPawn::EHold::None && Jeep->Sim.Part(Slot::WheelFL).has_value(), TEXT("la roue est remontee, la jeep est au sol")); }
+	if (Once(32.4)) { Check(CoatOf(EPanel::DoorLeft) == FJeepPaint::FCoat{ 2, false } && CoatOf(EPanel::DoorRight) == FJeepPaint::FCoat(), TEXT("mon ami a peint la portiere gauche en blanc, elle seule")); }
+	if (Once(33.62)) { Check(CoatOf(EPanel::Hood) == FJeepPaint::FCoat{ 2, true } && CoatOf(EPanel::DoorLeft) == FJeepPaint::FCoat{ 2, true }, TEXT("puis toute la voiture en blanc mat")); }
+	if (Once(33.68)) { Check(Jeep->GetHold() == AOffroadJeepPawn::EHold::None && Jeep->Sim.Part(Slot::WheelFL).has_value(), TEXT("la roue est remontee, la jeep est au sol")); }
 	if (Once(35.6)) { Check(Holds(Friend(), "arbre_arriere") && Jeep->RoofLoads().Num() == 2, TEXT("il a pris l'arbre entre les deux planches")); }
 	if (Once(37.6)) { Check(Friend() && !Friend()->Inventory.Hands && Jeep->RoofLoads().Num() == 3, TEXT("il l'a rattache")); }
 	if (Once(41.4)) { Check(Jeep->GetJackedWheel() == 0, TEXT("il a pose le cric")); }
@@ -455,7 +477,10 @@ void AOffroadPairTest::ThingsHost()
 	if (Once(49.8)) { Tap(EKeys::E); }
 	if (Once(50.4)) { Drag(Screen->HandsCell(), Screen->GridCell(9, 5)); }
 	if (Once(51.2)) { Check(InTrunk("carte") && !Me->Inventory.Hands, TEXT("je range dans le coffre pendant qu'il est au volant")); Tap(EKeys::E); }
-	if (Once(51.8)) { StandBy(235, -70, Jeep->HoodLocation()); }
+	// Peindre pendant qu'il est au volant : la demande part chez lui, et la couleur revient.
+	if (Once(51.3)) { StandBy(235, -70, Jeep->HoodLocation()); Me->TogglePaint(); }
+	if (Once(51.4)) { Check(Me->IsPainting() && Me->AimedPanel() == static_cast<int32>(EPanel::Hood), TEXT("je vise le capot, pistolet en main")); Me->PaintPanel(static_cast<uint8>(EPanel::Hood)); }
+	if (Once(52.1)) { Check(CoatOf(EPanel::Hood) == FJeepPaint::FCoat() && CoatOf(EPanel::Roof) == FJeepPaint::FCoat{ 2, true }, TEXT("je repeins le capot en vert pendant qu'il est au volant")); Me->TogglePaint(); }
 	if (Once(52.2)) { Tap(EKeys::E); }
 	if (Once(53.0)) { Check(!Jeep->IsHoodOpen() && Me->Messages.ContainsByPredicate([](const AOffroadCharacter::FMessage& M) { return M.Text.Contains(TEXT("volant")); }), TEXT("pas de capot ouvert devant le conducteur")); }
 	if (Once(56.6)) { Check(Valley->Link->HasHand() && Valley->Garage->Stand.HasBlock() && !InTrunk("bloc_4") && Valley->Garage->IsHoistBusy(), TEXT("il a sorti le bloc du coffre a la chaine")); Shot(TEXT("6_chaine")); }
@@ -484,8 +509,11 @@ void AOffroadPairTest::ThingsGuest()
 		Check(!OnGround("sangles") && (bWon || Me->Messages.ContainsByPredicate([](const AOffroadCharacter::FMessage& M) { return M.Text.Contains(TEXT("Trop tard")); }) || !Me->GetAimedItem()), TEXT("les sangles sont prises une seule fois"));
 		if (bWon) { Tap(EKeys::G); }
 	}
-	if (Once(8.8)) { Check(OnGround("sangles") && !Me->Inventory.Hands, TEXT("les sangles sont reposees")); }
+	if (Once(8.8)) { Check(OnGround("sangles") && !Me->Inventory.Hands, TEXT("les sangles sont reposees")); ToExhibit(); }
+	if (Once(9.1)) { Me->TakeShown(ExhibitIndex()); }
+	if (Once(10.1)) { Check(Holds(Me, "chaines_neige"), TEXT("je prends une chaine sur la place des pieces")); Me->TakeShown(ExhibitIndex()); }
 	if (Once(10.6)) { Check(Jeep->IsHoodOpen(), TEXT("mon ami a ouvert le capot")); StandBy(235, -70, Jeep->PartLocation(Slot::Radiator)); }
+	if (Once(11.1)) { Check(!Me->Inventory.Hands, TEXT("et je la remets")); }
 	if (Once(11.2)) { Tap(EKeys::R); }
 	if (Once(12.4)) { Check(Holds(Me, "radiateur_origine") && !Jeep->Sim.Part(Slot::Radiator), TEXT("je demonte le radiateur")); }
 	if (Once(13.2)) { StandBy(-270, 0, Jeep->TrunkLocation()); }
@@ -500,6 +528,15 @@ void AOffroadPairTest::ThingsGuest()
 	if (Once(27.0)) { Check(Holds(Me, "roue_origine") && !Jeep->Sim.Part(Slot::WheelFL), TEXT("je demonte une roue")); Shot(TEXT("5_pont")); }
 	if (Once(27.6)) { Tap(EKeys::R); }
 	if (Once(28.8)) { Check(!Me->Inventory.Hands && Jeep->Sim.Part(Slot::WheelFL).has_value(), TEXT("je la remonte")); Tap(EKeys::U); }
+	if (Once(29.6)) { Me->TogglePaint(); }
+	if (Once(29.7)) { Tap(EKeys::MouseScrollUp); }
+	if (Once(30.5)) { Tap(EKeys::MouseScrollUp); }
+	if (Once(31.3)) { LookAt(Jeep->GetActorTransform().TransformPosition(FVector(-9, -66, 25))); }
+	if (Once(31.4)) { Check(Me->IsPainting() && Me->AimedPanel() == static_cast<int32>(EPanel::DoorLeft), TEXT("je vise la portiere gauche, pistolet en main")); Tap(EKeys::E); }
+	if (Once(32.15)) { Check(CoatOf(EPanel::DoorLeft) == FJeepPaint::FCoat{ 2, false }, TEXT("elle est blanche")); }
+	if (Once(32.2)) { Tap(EKeys::B); }
+	if (Once(32.95)) { Tap(EKeys::T); }
+	if (Once(33.7)) { Check(CoatOf(EPanel::Roof) == FJeepPaint::FCoat{ 2, true }, TEXT("toute la voiture est blanc mat")); Me->TogglePaint(); }
 	if (Once(33.8)) { Check(Jeep->GetHold() == AOffroadJeepPawn::EHold::None, TEXT("la jeep est redescendue")); const auto Load = Jeep->RoofLoads(); StandBy(-10, -190, Jeep->GetActorTransform().TransformPosition(Load.Num() > 1 ? Load[1].Center - FVector(0, Load[1].Half.Y, 0) : FVector::ZeroVector)); }
 	if (Once(34.4)) { Tap(EKeys::E); }
 	if (Once(35.6)) { Check(Holds(Me, "arbre_arriere") && Jeep->RoofLoads().Num() == 2, TEXT("je prends l'arbre vise sur le toit")); }
@@ -515,6 +552,7 @@ void AOffroadPairTest::ThingsGuest()
 	if (Once(44.6)) { Check(Jeep->GetHold() == AOffroadJeepPawn::EHold::None && !Jeep->IsJackShown() && !Me->Inventory.Hands, TEXT("le cric est retire")); StandAtDoor(1); }
 	if (Once(45.0)) { Tap(EKeys::E); }
 	if (Once(47.5)) { Check(Me->GetSeat() == 1 && Valley->Link->HasHand(), TEXT("je suis au volant")); }
+	if (Once(52.6)) { Check(CoatOf(EPanel::Hood) == FJeepPaint::FCoat() && CoatOf(EPanel::Roof) == FJeepPaint::FCoat{ 2, true }, TEXT("je vois le capot redevenir vert depuis le volant")); }
 	if (Once(51.4)) { Check(InTrunk("carte"), TEXT("mon ami a range la carte pendant que je tiens le volant")); }
 	if (Once(53.2)) { LookAtHandle(); }
 	if (Once(53.6)) { Tap(EKeys::E); }

@@ -61,6 +61,11 @@ private:
 	bool RunMist();
 	bool RunStreams();
 	bool RunPortraits();
+	bool RunBodywork(float DeltaSeconds);
+	bool RunPaint();
+	bool RunParts();
+	bool ShootParts();
+	static offroad::Jeep MakeSport();
 	double LookForPools(bool bForest, double FromM, double ToM, FVector2D& Best);
 	static bool FindMeadow(const FVector2D& Near, double LongM, FVector2D& From, FVector2D& Way);
 	FVector2D FieldFrom = FVector2D::ZeroVector, FieldWay = FVector2D(1, 0);

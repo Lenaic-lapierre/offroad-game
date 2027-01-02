@@ -6,7 +6,7 @@ root="$PWD"; copy="Saved/CopieEssai"; mkdir -p "$copy/Content"
 [ $# -gt 0 ] && export OFFROAD_DECOR="$*"
 export OFFROAD_ROOT="$(cygpath -m "$root")"
 log="$copy/Saved/decor.log"
-"/d/epicgame/unreal_engine/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$(cygpath -w "$root/$copy")\\Offroad.uproject" \
+"$(sh Tools/moteur.sh)/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$(cygpath -w "$root/$copy")\\Offroad.uproject" \
 	-run=pythonscript "-script=$OFFROAD_ROOT/Tools/make_decor.py" -EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities \
 	-unattended -nosplash -nullrhi "-abslog=$(cygpath -w "$root/$log")" > /dev/null 2>&1
 grep -aE "DECOR|LogPython: Error|Fatal" "$log" | sed 's/^\[[^]]*\]\[[^]]*\]//' | cut -c1-330

@@ -686,6 +686,180 @@ def thing(name, code, real):
     finish(mat, name)
 
 
+# --- La jeep ---------------------------------------------------------------------------------------------------------
+# Genre : 0 peinture, 1 plastique, 2 metal, 3 caoutchouc, 4 tissu, 5 verre de feu, 6 chrome. La teinte (Color), le fini (Mat : 0 brillant, 1 mat)
+# et l'usure (Usure : 0 neuve) sont des parametres : rayures et rouille se posent par-dessus n'importe quelle couleur.
+# VC.r vaut 1 sur les aretes. Place : la charniere de la piece, pour savoir ou elle est dans la jeep.
+VOITURE = NOISE + """
+float3 M = LP / 100.0, JP = M + Place.xyz / 100.0, AN = abs(LN);
+float2 UV = AN.x > max(AN.y, AN.z) ? M.yz : AN.y > AN.z ? M.xz : M.xy;
+UV += Place.xy * 0.0137 + (AN.x > max(AN.y, AN.z) ? 3.1 : AN.y > AN.z ? 7.7 + sign(LN.y) : 0.0);
+float Tache = B.Fbm(UV * 2.3 + 11.0), Grain = B.Fbm(UV * 21.0);
+float Bas = saturate((0.12 - JP.z) * 2.4);
+float Poussiere = saturate(Tache * 1.6 - 0.74 + 0.62 * Bas) * Sale;
+float3 T = Color.rgb;
+Rugueux = 0.5; Brillant = 0.0; Vernis = 0.0;
+float Fin = saturate(1.5 - Loin / 700.0);
+float Rayure = 0.0, Rouille = 0.0;
+if (Genre < 0.5)
+{
+	float N = B.Fbm(UV * 3.3 + 3.0) * 0.6 + B.Fbm(UV * 17.0 + 5.0) * 0.4;
+	Rouille = smoothstep(0.690, 0.750, N + 0.095 * VC.r + 0.055 * Bas + 0.25 * (Usure - 0.45)) * step(0.01, Usure);
+	for (int K = 0; K < 3; ++K)
+	{
+		float A = 0.25 + K * 0.95 + 0.3 * sin(UV.x * 0.9 + K), C = cos(A), S = sin(A);
+		float2 R = float2(UV.x * C + UV.y * S, UV.y * C - UV.x * S);
+		Rayure = max(Rayure, smoothstep(0.90, 0.97, B.Value(float2(R.x * 1.9 + K * 31.0, R.y * 210.0))) * smoothstep(0.55, 0.70, B.Fbm(UV * 1.4 + K * 17.0)));
+	}
+	Rayure *= Fin * saturate(Usure * 1.7);
+}
+"""
+VOITURE_REEL = VOITURE + """
+float3 Terre = float3(0.165, 0.135, 0.098);
+if (Genre < 0.5)
+{
+	T = lerp(T, T * 0.55 + 0.13, 0.75 * Rayure);
+	T = lerp(T, lerp(float3(0.045, 0.016, 0.009), float3(0.120, 0.042, 0.017), Grain), Rouille);
+	T = lerp(T, Terre, 0.75 * Poussiere);
+	Rugueux = lerp(lerp(0.36, 0.66, Mat) + 0.10 * (Tache - 0.5), 0.92, max(Rouille, Poussiere));
+	Vernis = (1.0 - Mat) * (1.0 - Rouille) * (1.0 - 0.85 * Poussiere) * (1.0 - 0.6 * Rayure);
+}
+else if (Genre < 1.5) { Rugueux = lerp(0.58, 0.72, Grain); T = lerp(T * lerp(0.85, 1.15, Grain), Terre, 0.45 * Poussiere); }
+else if (Genre < 2.5) { Brillant = 0.9 * (1.0 - Poussiere); Rugueux = lerp(0.30, 0.52, Tache) + 0.3 * Poussiere; T = lerp(T, Terre, 0.6 * Poussiere); }
+else if (Genre < 3.5) { Rugueux = 0.88; T = lerp(T, Terre * 0.6, saturate(0.25 * Tache + 0.35 * Poussiere)); }
+else if (Genre < 4.5) { float Fil = 0.5 + 0.5 * sin(UV.x * 1900.0) * sin(UV.y * 1900.0); Rugueux = 0.95; T *= lerp(0.92, lerp(0.72, 1.25, Fil), saturate(1.4 - Loin / 160.0)) * lerp(0.9, 1.1, Tache); }
+else if (Genre < 5.5) { Rugueux = 0.12; Vernis = 1.0; T *= lerp(0.75, 1.1, smoothstep(0.3, 0.7, frac(UV.x * 90.0)) * saturate(1.5 - Loin / 500.0)); }
+else { Brillant = 1.0; Rugueux = 0.10; }
+return T;
+"""
+VOITURE_CARTOON = VOITURE + """
+if (Genre < 0.5)
+{
+	T = T * 1.7 + 0.018;
+	T = lerp(T, T * 0.6 + 0.16, 0.7 * Rayure);
+	T = lerp(T, float3(0.30, 0.10, 0.035), Rouille);
+	T = lerp(T, float3(0.26, 0.19, 0.12), smoothstep(0.35, 0.5, Poussiere) * 0.6);
+}
+else if (Genre < 5.5) { T = T * 1.25 + float3(0.016, 0.016, 0.022); }
+Rugueux = Genre < 0.5 ? lerp(0.40, 0.75, Mat) : Genre > 5.5 ? 0.2 : Genre > 4.5 ? 0.15 : Genre > 1.5 && Genre < 2.5 ? 0.45 : 0.85;
+Vernis = Genre < 0.5 ? 0.5 * (1.0 - Mat) * (1.0 - Rouille) : 0.0;
+return T;
+"""
+
+
+def bodywork(name, code):
+    mat = new_material(name)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_CLEAR_COAT)
+    place = node(mat, unreal.MaterialExpressionTransformPosition, -900, 0, transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD,
+                 transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+    link(node(mat, unreal.MaterialExpressionWorldPosition, -1200, 0), "", place, "")
+    turn = node(mat, unreal.MaterialExpressionTransform, -900, 120, transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
+                transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_LOCAL)
+    link(node(mat, unreal.MaterialExpressionVertexNormalWS, -1200, 120), "", turn, "")
+    color = node(mat, unreal.MaterialExpressionVectorParameter, -900, 240, parameter_name="Color", default_value=unreal.LinearColor(0.5, 0.5, 0.5, 1))
+    sources = {
+        "LP": (short(mat, place, 0), ""), "LN": (turn, ""), "VC": (node(mat, unreal.MaterialExpressionVertexColor, -1000, 180), ""), "Color": (color, ""),
+        "Place": (node(mat, unreal.MaterialExpressionVectorParameter, -900, 400, parameter_name="Place", default_value=unreal.LinearColor(0, 0, 0, 0)), ""),
+        "Genre": (scalar(mat, "Genre", 0.0, 560), ""), "Mat": (scalar(mat, "Mat", 0.0, 640), ""), "Usure": (scalar(mat, "Usure", 0.0, 720), ""),
+        "Sale": (scalar(mat, "Sale", 0.55, 800), ""), "Loin": (node(mat, unreal.MaterialExpressionPixelDepth, -900, 880), ""),
+    }
+    made = custom_many(mat, code, sources, [("Rugueux", FLOAT1), ("Brillant", FLOAT1), ("Vernis", FLOAT1)])
+    # Python ne connait pas les sorties du vernis : on passe par le paquet d'attributs.
+    whole = node(mat, unreal.MaterialExpressionMakeMaterialAttributes, 0, 0)
+    link(made, "return", whole, "BaseColor")
+    link(made, "Rugueux", whole, "Roughness")
+    link(made, "Brillant", whole, "Metallic")
+    link(made, "Vernis", whole, "ClearCoat")
+    link(node(mat, unreal.MaterialExpressionConstant, -300, 700, r=0.06), "", whole, "ClearCoatRoughness")
+    link(custom(mat, "return Color.rgb * Lueur;", FLOAT3, {"Color": (color, ""), "Lueur": (scalar(mat, "Lueur", 0.0, 1000), "")}, 900), "", whole, "EmissiveColor")
+    mat.set_editor_property("use_material_attributes", True)
+    output(whole, "", unreal.MaterialProperty.MP_MATERIAL_ATTRIBUTES)
+    finish(mat, name)
+
+
+def pane(name):
+    # Une vitre : presque invisible de face, elle prend le ciel quand on la regarde de biais.
+    mat = new_material(name)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    out(node(mat, unreal.MaterialExpressionVectorParameter, -900, 0, parameter_name="Color", default_value=unreal.LinearColor(0.01, 0.014, 0.013, 1)), unreal.MaterialProperty.MP_BASE_COLOR)
+    slant = node(mat, unreal.MaterialExpressionFresnel, -900, 200, exponent=5.0, base_reflect_fraction=0.0)
+    out(custom(mat, "return saturate(Opacite + (1.0 - Opacite) * 0.55 * saturate(Biais));", FLOAT1, {"Opacite": (scalar(mat, "Opacite", 0.12, 300), ""), "Biais": (slant, "")}, 200), unreal.MaterialProperty.MP_OPACITY)
+    out(node(mat, unreal.MaterialExpressionConstant, -300, 400, r=0.04), unreal.MaterialProperty.MP_ROUGHNESS)
+    finish(mat, name)
+
+
+# --- Les pieces mecaniques ---------------------------------------------------------------------------------------------
+# Une seule matiere pour toutes : chaque point porte le numero de la sienne (EInk dans OffroadPartShapes.cpp, meme ordre).
+# Sorte : 0 acier nu, 1 peint ou anodise, 2 alliage qui ternit sans rouiller, 3 caoutchouc et plastique, 4 creux.
+PIECE = NOISE + """
+const float4 Teintes[20] = {
+	float4(0.115, 0.108, 0.100, 0.62), float4(0.42, 0.42, 0.42, 0.34), float4(0.56, 0.57, 0.58, 0.42), float4(0.80, 0.80, 0.80, 0.12),
+	float4(0.016, 0.016, 0.017, 0.62), float4(0.013, 0.013, 0.014, 0.88), float4(0.020, 0.020, 0.022, 0.36), float4(0.46, 0.014, 0.012, 0.32),
+	float4(0.72, 0.36, 0.010, 0.34), float4(0.012, 0.085, 0.42, 0.28), float4(0.78, 0.47, 0.13, 0.26), float4(0.020, 0.021, 0.023, 0.22),
+	float4(0.47, 0.42, 0.39, 0.30), float4(0.62, 0.26, 0.13, 0.36), float4(0.72, 0.13, 0.010, 0.36), float4(0.62, 0.62, 0.60, 0.34),
+	float4(0.004, 0.004, 0.004, 0.95), float4(0.19, 0.20, 0.21, 0.44), float4(0.020, 0.30, 0.035, 0.40), float4(0.30, 0.018, 0.014, 0.92) };
+const float Sortes[20] = { 0, 0, 2, 0, 3, 3, 1, 1, 1, 1, 2, 3, 2, 2, 1, 1, 4, 1, 3, 3 };
+const float Metaux[20] = { 0.75, 1, 1, 1, 0, 0, 0, 0, 0, 0.55, 1, 0, 1, 1, 0, 0, 0, 0.3, 0, 0 };
+int Encre = clamp(int(floor(TC.x + 0.5)), 0, 19);
+float3 P = LP / 100.0, AN = abs(LN);
+float2 UV = AN.x > max(AN.y, AN.z) ? P.yz : AN.y > AN.z ? P.xz + 7.7 : P.xy + 3.1;
+float Fin = saturate(1.5 - Loin / 500.0);
+float Large = B.Fbm(UV * 9.0 + 11.0), Moyen = B.Fbm(UV * 34.0 + 5.0), Grain = B.Fbm(UV * 150.0);
+float3 T = Teintes[Encre].rgb;
+float Sorte = Sortes[Encre];
+Rugueux = Teintes[Encre].a; Brillant = Metaux[Encre];
+float N = Large * 0.55 + Moyen * 0.45 + 0.07 * VC.r;
+float Rouille = 0.0, Terni = 0.0;
+if (Sorte < 0.5) { Rouille = smoothstep(0.78, 0.92, N + 0.66 * Usure) * step(0.02, Usure); }
+else if (Sorte < 1.5) { Rouille = smoothstep(0.70, 0.76, N + 0.33 * Usure) * step(0.02, Usure); }
+else if (Sorte < 2.5) { Terni = saturate(Usure * 1.3) * smoothstep(0.35, 0.65, N); }
+// La fonte brute a du grain ; le carbone, ses fils croises.
+if (Encre == 0) { T *= lerp(1.0, lerp(0.75, 1.25, Grain), Fin); }
+if (Encre == 11) { float2 F = floor(UV * 260.0); T *= lerp(1.0, fmod(abs(F.x + F.y), 2.0) < 0.5 ? 0.55 : 1.9, saturate(1.3 - Loin / 220.0)); }
+if (Encre == 12) { T = lerp(T, float3(0.16, 0.20, 0.46), 0.55 * smoothstep(0.48, 0.66, Large)); }
+float3 Brun = lerp(lerp(float3(0.060, 0.020, 0.010), float3(0.21, 0.072, 0.022), Moyen), float3(0.30, 0.125, 0.045), smoothstep(0.55, 0.75, Grain) * 0.7);
+float Crasse = Sorte > 3.5 ? 0.0 : saturate(B.Fbm(UV * 5.0 + 23.0) * 1.7 - 0.95 + 0.55 * Sale) * Sale;
+"""
+PIECE_REEL = PIECE + """
+T = lerp(T, T * 0.42 + 0.035, Terni);
+T = lerp(T, Brun, Rouille);
+T = lerp(T, Sorte > 2.5 ? float3(0.110, 0.092, 0.068) : float3(0.040, 0.032, 0.024), 0.75 * Crasse);
+Rugueux = lerp(lerp(Rugueux + 0.10 * (Moyen - 0.5), 0.72, Terni), 0.94, max(Rouille, Crasse));
+Brillant *= (1.0 - Rouille) * (1.0 - 0.55 * Terni) * (1.0 - 0.9 * Crasse);
+return T;
+"""
+PIECE_CARTOON = PIECE + """
+T = T * 1.35 + 0.02;
+T = lerp(T, T * 0.55 + 0.05, Terni);
+T = lerp(T, float3(0.33, 0.12, 0.04), smoothstep(0.35, 0.6, Rouille));
+T = lerp(T, float3(0.10, 0.08, 0.06), 0.5 * smoothstep(0.3, 0.5, Crasse));
+Rugueux = lerp(max(Rugueux, 0.35), 0.9, max(Rouille, Crasse));
+Brillant *= 0.35 * (1.0 - Rouille);
+return T;
+"""
+
+
+def machine(name, code):
+    mat = new_material(name)
+    place = node(mat, unreal.MaterialExpressionTransformPosition, -900, 0, transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD,
+                 transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+    link(node(mat, unreal.MaterialExpressionWorldPosition, -1200, 0), "", place, "")
+    turn = node(mat, unreal.MaterialExpressionTransform, -900, 120, transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
+                transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_LOCAL)
+    link(node(mat, unreal.MaterialExpressionVertexNormalWS, -1200, 120), "", turn, "")
+    sources = {
+        "LP": (short(mat, place, 0), ""), "LN": (turn, ""), "VC": (node(mat, unreal.MaterialExpressionVertexColor, -1000, 180), ""),
+        "TC": (node(mat, unreal.MaterialExpressionTextureCoordinate, -900, 300), ""), "Usure": (scalar(mat, "Usure", 0.0, 400), ""),
+        "Sale": (scalar(mat, "Sale", 0.1, 480), ""), "Loin": (node(mat, unreal.MaterialExpressionPixelDepth, -900, 560), ""),
+    }
+    made = custom_many(mat, code, sources, [("Rugueux", FLOAT1), ("Brillant", FLOAT1)])
+    output(made, "return", unreal.MaterialProperty.MP_BASE_COLOR)
+    output(made, "Rugueux", unreal.MaterialProperty.MP_ROUGHNESS)
+    output(made, "Brillant", unreal.MaterialProperty.MP_METALLIC)
+    finish(mat, name)
+
+
 # Chaque arbre a son vert, et chaque coin de foret aussi : bleute, franc, ou tirant sur le jaune.
 VERTS = """
 float Vert = saturate(0.5 + 1.5 * (B.Fbm(P / 46.0 + 13.0) - 0.5) + 0.9 * (frac(Hasard * 7.31) - 0.5));
@@ -1345,6 +1519,16 @@ def puff(name, code):
 
 
 wanted = os.environ.get("OFFROAD_STYLES", "cartoon realiste").split()
+if "cartoon" in wanted or "voiture" in wanted:
+    bodywork("M_VoitureCartoon", VOITURE_CARTOON)
+    pane("M_VitreCartoon")
+if "realiste" in wanted or "voiture" in wanted:
+    bodywork("M_VoitureReel", VOITURE_REEL)
+    pane("M_VitreReel")
+if "cartoon" in wanted or "piece" in wanted:
+    machine("M_PieceCartoon", PIECE_CARTOON)
+if "realiste" in wanted or "piece" in wanted:
+    machine("M_PieceReel", PIECE_REEL)
 if "cartoon" in wanted or "bouffee" in wanted:
     puff("M_BouffeeCartoon", BOUFFEE_CARTOON)
 if "realiste" in wanted or "bouffee" in wanted:

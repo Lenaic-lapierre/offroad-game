@@ -1,8 +1,10 @@
 #include "OffroadItemActor.h"
 
+#include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "OffroadPartShapes.h"
 #include "OffroadShapes.h"
 #include "OffroadTerrain.h"
 
@@ -15,6 +17,22 @@ void AOffroadItemActor::Setup(const offroad::Item& InObject)
 {
 	Object = InObject;
 	const offroad::ItemSpec& Spec = *Object.Spec;
+	if (OffroadPartShapes::Draws(Spec))
+	{
+		using OffroadPartShapes::EPose;
+		const OffroadPartShapes::FShape& Drawn = OffroadPartShapes::Of(Spec, Object.Condition, EPose::Loose);
+		Shape = OffroadPartShapes::Add(this, GetRootComponent(), Spec, Object.Condition, EPose::Loose, Drawn.Rest);
+		UBoxComponent* Hull = NewObject<UBoxComponent>(this);
+		Hull->SetBoxExtent(Drawn.Size * 0.5);
+		Hull->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Hull->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Hull->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		Hull->SetupAttachment(GetRootComponent());
+		Hull->SetRelativeLocation(FVector(0, 0, Drawn.Size.Z * 0.5));
+		Hull->RegisterComponent();
+		AddInstanceComponent(Hull);
+		return;
+	}
 	const FVector Size = OffroadShapes::SizeOf(Spec);
 	const bool bRound = Spec.Kind == offroad::ItemKind::RearShaft || Spec.Kind == offroad::ItemKind::FrontShaft || Spec.Id == "buche";
 	const bool bWheel = Spec.Kind == offroad::ItemKind::Wheel;
@@ -61,5 +79,6 @@ AOffroadItemActor* AOffroadItemActor::Find(const UWorld* World, uint32 Uid)
 void AOffroadItemActor::Follow(const offroad::Item& InObject, const FTransform& Where)
 {
 	Object = InObject;
+	if (OffroadPartShapes::Draws(*Object.Spec)) { OffroadPartShapes::SetWear(Shape, Object.Condition); }
 	if (!GetActorTransform().Equals(Where, 0.01)) { SetActorTransform(Where, false, nullptr, ETeleportType::TeleportPhysics); }
 }

@@ -23,6 +23,7 @@
 #include "OffroadPairTest.h"
 #include "OffroadPicture.h"
 #include "OffroadShapes.h"
+#include "OffroadShowroom.h"
 #include "OffroadSoundscape.h"
 #include "OffroadSpray.h"
 #include "OffroadStyle.h"
@@ -45,6 +46,7 @@ void AOffroadGameState::BuildValley()
 	BuildSky();
 	Terrain = World->SpawnActor<AOffroadTerrain>();
 	Garage = World->SpawnActor<AOffroadGarage>(AOffroadGarage::StaticClass(), FTransform(AOffroadTerrain::OnGround(0, 0)));
+	if (!offroad::valley::OnTestGround || FParse::Param(FCommandLine::Get(), TEXT("OffroadPlacePieces"))) { World->SpawnActor<AOffroadShowroom>(AOffroadShowroom::StaticClass(), FTransform(AOffroadTerrain::OnGround(0, 0)))->Build(); }
 	// Le meme nom dans tous les jeux : quelqu'un debout sur la jeep est montre au bon endroit chez les autres.
 	FActorSpawnParameters Named;
 	Named.Name = TEXT("Jeep");

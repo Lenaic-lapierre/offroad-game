@@ -267,6 +267,36 @@ Pente maximale franchie depuis l'arrêt, mesurée dans la simulation :
 | Sorebois, au-dessus de Zinal | Une admission grand débit |
 | Grimentz | Un bloc 6 cylindres, sa culasse et six pistons forgés |
 
+### Les pièces et leurs qualités
+
+Fait le 1er janvier 2027. Le jeu compte **101 pièces différentes**, toutes dessinées, avec leurs propres statistiques.
+
+**Trois niveaux** : d'origine, renforcé, sport. L'usure s'ajoute : sous 70 %, une pièce est « usée ». Elle rouille à vue d'œil et perd de ses qualités.
+
+| Famille | Ce qui existe | Ce que cela change |
+|---|---|---|
+| Moteurs | V4 1,6 et 2,3 L, V6 2,8 et 3,5 L, V8 4,7 et 6,2 L, plus les 4, 6 et V8 d'avant, chacun d'origine ou sport | Puissance, couple, régime, poids |
+| Pistons | 84, 92, 98 et 101 mm, d'origine, forgés ou sport | Résistance au turbo |
+| Ressorts | Souple, origine, ferme, rehaussé, grand franchissement, sport | Raideur et hauteur de caisse |
+| Amortisseurs | Origine, renforcé, sport | Tenue sur les bosses |
+| Freins | Origine, renforcé, sport | Force, et résistance à la chaleur. Trop chauds, ils freinent moins |
+| Boîte et transfert | Trois de chaque. La boîte sport a six rapports | Vitesse, accélération, force en montée |
+| Pneus | Neuf, dont crampons, hiver, clouté, rallye et lisse | Chaque pneu a son sol |
+| Chaînes | À neige et renforcée | Une par roue, à la main, sans outil ni cric |
+
+**La voiture tout en sport**, mesurée dans la simulation :
+
+| | Poids | Puissance | 0 à 100 km/h | Vitesse maximale | Arrêt depuis 100 km/h |
+|---|---|---|---|---|---|
+| Jeep d'origine | 1 467 kg | 89 ch | 15,4 s | 136 km/h | 58 m |
+| Sport, V4 1,6 L turbo | 1 286 kg | 328 ch | 3,7 s | 213 km/h | 41 m |
+
+**Pente maximale en 4x4 sur la neige** : pneus d'origine 8°, hiver 17°, cloutés 22°, chaînes 26°, chaînes renforcées 29°. Dans la boue, les chaînes aident aussi. Sur le rocher, elles font perdre : 30° au lieu de 42°. À 90 km/h sur la route, une chaîne casse en trois à huit minutes.
+
+### La place des pièces
+
+Contre la cour du garage, une place plate expose toutes les pièces, de la plus usée à la meilleure, avec leur étiquette. En visant une pièce, on voit sa fiche. **E** la prend, **E** la remet. Un moteur complet va directement sur l'établi du garage. On y prend autant d'exemplaires qu'on veut : c'est un lieu d'essai, à revoir quand les pièces seront réparties sur la carte.
+
 ### Le moteur en pièces détachées
 
 Un moteur est un **bloc** sur lequel on monte tout le reste. Le bloc fixe le nombre de cylindres, et **chaque cylindre a son propre piston**, avec son usure.
@@ -555,7 +585,19 @@ Demandé le 30 décembre 2026, pas encore codé. Ce sont des pièces à trouver,
 - Il permet de passer des gués plus profonds sans noyer le moteur.
 - **[idée]** Il ne rend pas invincible : trop profond, la jeep flotte et le courant l'emporte. Il ne protège que l'air, pas la batterie.
 
-### À ajouter : carrosserie et galeries de toit
+### La carrosserie et la peinture
+
+Faites le 31 décembre 2026.
+
+- **La jeep ressemble à une Wrangler de 2010** à deux portes et toit dur : calandre à sept fentes, phares ronds, capot plat, ailes larges, charnières visibles, roue de secours sur la porte arrière. Sans logo ni marque. L'empattement, la voie et les roues n'ont pas changé, la conduite non plus.
+- **Chaque pièce est séparée** : caisse, capot, portières, calandre, ailes, porte arrière, toit, pare-chocs, roue de secours. Elle pourra être remplacée par une neuve, sans rayure ni rouille.
+- **Les portières et la porte arrière s'ouvrent** quand on monte et quand on fouille le coffre. L'autre joueur le voit aussi.
+- **À l'atelier, P sort le pistolet à peinture.** La molette choisit parmi dix teintes, B passe de brillant à mat, E peint la pièce visée, T toute la voiture. Les rayures et la rouille restent visibles par-dessus.
+- La couleur est enregistrée avec la partie, et la même chez les deux joueurs. La jeep d'une partie plus ancienne est vert foncé.
+- Des places sont prévues pour la galerie, le treuil, le snorkel côté copilote, la rampe de phares et les jerricans. Rien n'y est monté pour l'instant : deux barres noires portent le chargement du toit.
+- L'intérieur est simple : tableau de bord droit, compteurs, volant, leviers, frein à main, deux sièges et une banquette.
+
+### À ajouter : pièces de carrosserie à trouver et galeries de toit
 
 Demandé le 30 décembre 2026, pas encore codé.
 
@@ -1099,6 +1141,7 @@ Outils nécessaires :
 - `Tests/run-sounds.ps1` : vérifie les sons sans rien jouer (volumes, répétitions, coût), et les écrit dans `Saved/Sons`.
 - `Jouer.cmd` : lance le jeu sans ouvrir l'éditeur.
 - `Tools/pour-un-ami.ps1` : prépare le paquet à envoyer à un ami, dans `Envois`.
+- `Source/Offroad/OffroadBodywork*` et `OffroadSheet*` : la carrosserie, dessinée par le code comme de la tôle pliée. `Tools/dessine-jeep.sh` en fait des images avec le processeur seul, sans carte graphique.
 - `Tests/copy-build.sh` : compile et essaie une copie, sans toucher à la version jouable.
 - `Tools/make-styles.sh` et `Tools/make-decor.sh` : refabriquent les matières des deux styles et les objets photographiés. `Tools/download-scans.sh` retélécharge ceux-ci. `Tools/make-sapins.sh` refait les portraits des sapins, à relancer seulement si leurs modèles changent.
 - `Tests/play-test.ps1` : le jeu joue tout seul, partie par partie, et vérifie chaque étape. La conduite se mesure sur un **terrain d'essai** (`-OffroadTerrainEssai`), l'ancienne vallée de départ, toujours la même. La partie `depart` vérifie le garage de Vissoie et que le lointain est peint pour la bonne position de carte, `piste` mesure la vie de la conduite sur piste lisse, piste abîmée et pré, `sentiers` fait de même sur le sentier de forêt et dans le pierrier, `style` compare les images, et `-Uncapped` mesure la fluidité. Sans carte graphique par défaut, avec `-Images` pour des captures d'écran. Trois parties à la fois, deux si un jeu tourne. La partie `son` calcule le son en restant muette, la partie `reglages` se joue toujours avec image, sur la puce du processeur. `-Images -Adapter 1` prend les captures sur la puce graphique du processeur et laisse la carte libre.
@@ -1128,7 +1171,7 @@ Faite le 30 décembre 2026.
 
 - **Quand** : seulement au drapeau d'un alpage ou du garage, avec la touche E.
 - **Quitter sans enregistrer** fait reprendre au dernier drapeau. Le panneau O dit lequel, depuis quand, et où est le plus proche.
-- **Quoi** : la jeep et ses pièces, l'usure, le coffre et le toit, tous les objets, l'établi, le pont et le cric, chaque trace dans le sol, l'eau et la pluie, le sac et la place du joueur.
+- **Quoi** : la jeep et ses pièces, l'usure, la couleur de chaque pièce de carrosserie, le coffre et le toit, tous les objets, l'établi, le pont et le cric, chaque trace dans le sol, l'eau et la pluie, le sac et la place du joueur.
 - **À deux**, seule la partie de l'hôte s'enregistre. Ce que portait l'ami se retrouve par terre, là où il était. Celui qui rejoint un ami reprend ensuite sa partie à lui, à son dernier drapeau.
 - **Les parties commencées dans l'ancienne vallée continuent** : le garage garde ses affaires, ce qui traînait dans la vallée est rangé dans la cour ou à sa nouvelle place, et l'arbre de transmission est déjà monté sur la jeep.
 - **Où** : `Partie/partie.sav`. L'enregistrement d'avant reste dans `partie-avant.sav` et sert tout seul si le premier est abîmé.
@@ -1210,7 +1253,7 @@ Faits le 30 décembre 2026 : la sauvegarde aux drapeaux, le style photoréaliste
 2. **L'eau** : torrents vivants, eau de glacier, lacs coupés au bord, chutes d'eau. Avec, les tunnels des bisses et les rigoles en bois des chemins. Puis les nuages qu'on dépasse et les particules
 3. **Les villages fidèles aux photos**, avec Chandolin, et un petit garage dans chacun
 4. **Les freins** comme pièces, un par roue
-5. **Une jeep plus belle** : ses formes simples jurent avec le décor. Ensuite, elle se salit avec précision et passe au **carwash**
+5. **La saleté** : la jeep est dessinée et se peint (fait le 31 décembre 2026). Ensuite, elle se salit avec précision et passe au **carwash**
 6. **L'essence** : consommation, jerricans, réservoirs, porte-jerricans
 7. **La batterie**, et des phares de plusieurs sortes
 8. **L'huile, les pneus** et le diagnostic à l'oreille
@@ -1248,6 +1291,7 @@ Petite correction au passage : le jeu dit encore qu'un objet est trop lourd « s
 | M | Faire venir ou arrêter la pluie (essai) | M | Pluie (essai) |
 | U | Pont élévateur, au garage | | |
 | H | Chaîne, au garage : poser le bloc du coffre, sortir, remettre ou échanger le moteur | | |
+| P | À l'atelier : peindre la jeep. Molette pour la teinte, B brillant ou mat, E la pièce visée, T toute la voiture | | |
 | O | Panneau : réglages, ma partie, jouer à deux | O | Panneau : réglages, ma partie, jouer à deux |
 
 **Voler**, pour visiter la carte pendant qu'on construit le jeu : bouton « Voler » du panneau O. WASD pour avancer, Espace pour monter, Ctrl pour descendre, Maj pour aller six fois plus vite, molette pour régler la vitesse. De 108 à 650 km/h au départ, jusqu'à 2 160 km/h. Le relief soulève celui qui vole, on ne passe pas dessous. « Se poser » ramène au sol juste en dessous.

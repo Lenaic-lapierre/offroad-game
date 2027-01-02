@@ -12,6 +12,7 @@
 #include "Misc/ScopeLock.h"
 #include "Offroad.h"
 #include "OffroadAlp.h"
+#include "OffroadBodywork.h"
 #include "OffroadCharacter.h"
 #include "OffroadGameState.h"
 #include "OffroadGarage.h"
@@ -260,6 +261,7 @@ AOffroadSave::FMark AOffroadSave::Look() const
 	for (const Item& One : Me->Inventory.Everything()) { Mark.Things.Add({ One.Uid, FString(UTF8_TO_TCHAR(One.Spec->Id.c_str())), FVector::ZeroVector, One.Condition }); }
 	Mark.Things.Sort([](const FMark::FThing& A, const FMark::FThing& B) { return A.Uid < B.Uid; });
 	Mark.Layout = Valley->Jeep->Layout();
+	Mark.Paint = Valley->Jeep->GetBodywork()->GetPaint().Write();
 	Mark.Jeep = Valley->Jeep->GetActorLocation();
 	Mark.JeepYaw = Valley->Jeep->GetActorRotation().Yaw;
 	Mark.Held = static_cast<int32>(Valley->Jeep->GetHold()) * 10 + Valley->Jeep->GetJackedWheel();
@@ -285,7 +287,7 @@ void AOffroadSave::FMark::Archive(FArchive& Ar)
 	Ar << Count;
 	Things.SetNum(FMath::Clamp(Count, 0, 100000));
 	for (FThing& T : Things) { Ar << T.Uid << T.What << T.At << T.Condition; }
-	Ar << Layout << Ground << Tiles << Held << DepthM << Water << Pools << JeepYaw << Jeep << Me << Hour << bLamps;
+	Ar << Layout << Ground << Tiles << Held << DepthM << Water << Pools << JeepYaw << Jeep << Me << Hour << bLamps << Paint;
 }
 
 FString AOffroadSave::FMark::Differs(const FMark& Other, bool bExact) const
@@ -301,6 +303,7 @@ FString AOffroadSave::FMark::Differs(const FMark& Other, bool bExact) const
 		if (bLaidDown ? FVector::Dist2D(A.At, B.At) > 1.0 : FVector::Dist(A.At, B.At) > 1.0) { return FString::Printf(TEXT("%s a bouge de %.1f cm"), *A.What, FVector::Dist(A.At, B.At)); }
 	}
 	if (Layout != Other.Layout) { return TEXT("la jeep n'a pas les memes pieces ou le meme chargement"); }
+	if (Paint != Other.Paint) { return TEXT("la jeep n'a pas les memes couleurs"); }
 	if (Held != Other.Held) { return FString::Printf(TEXT("pont ou cric : %d au lieu de %d"), Held, Other.Held); }
 	if (FVector::Dist(Jeep, Other.Jeep) > 3.0 || FMath::Abs(FMath::FindDeltaAngleDegrees(JeepYaw, Other.JeepYaw)) > 0.5) { return FString::Printf(TEXT("la jeep est a %.1f cm de sa place"), FVector::Dist(Jeep, Other.Jeep)); }
 	if (FVector::Dist(Me, Other.Me) > 5.0) { return FString::Printf(TEXT("le joueur est a %.1f cm de sa place"), FVector::Dist(Me, Other.Me)); }
@@ -358,6 +361,10 @@ TSharedRef<AOffroadSave::FPacked> AOffroadSave::Pack() const
 		Bytes Out;
 		Valley->Jeep->WriteSave(Out);
 		File.Put("jeep", MoveTemp(Out));
+	}
+	{
+		const TArray<uint8> Coats = Valley->Jeep->GetBodywork()->GetPaint().Write();
+		File.Put("peinture", Bytes(Coats.GetData(), Coats.GetData() + Coats.Num()));
 	}
 	{
 		Bytes Out;
@@ -486,6 +493,12 @@ AOffroadSave::ERestore AOffroadSave::Restore(const SaveFile& File)
 		return PastChalets(Old + Shift, 1.0e3);
 	};
 	if (!Valley->Link->RestoreThings(*Things) || !Valley->Jeep->ReadSave(*Car, Elsewhere)) { return ERestore::Half; }
+	{
+		// Une partie d'avant la peinture : la jeep est vert fonce.
+		FJeepPaint Paint;
+		if (const Bytes* Coats = File.Find("peinture")) { Paint.Read(Coats->data(), static_cast<int32>(Coats->size())); }
+		Valley->Jeep->GetBodywork()->SetPaint(Paint);
+	}
 	ByteReader S(Sky->data(), Sky->size());
 	const double Rain = S.F64(), Water = S.F64();
 	const bool bRaining = S.Whole(1, false) != 0;

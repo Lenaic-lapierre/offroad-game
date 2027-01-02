@@ -11,6 +11,7 @@
 #include "Misc/ScopeLock.h"
 #include "Offroad.h"
 #include "OffroadAlp.h"
+#include "OffroadBodywork.h"
 #include "OffroadCharacter.h"
 #include "OffroadForest.h"
 #include "OffroadGroundView.h"
@@ -307,6 +308,12 @@ bool AOffroadAutoTest::RunSave()
 			}
 			Jeep->OnLoadChanged();
 			Jeep->SetHoodOpen(true);
+			{
+				FJeepPaint Paint;
+				Paint.Set(FJeepPaint::WholeCar, { 9, true });
+				Paint.Set(static_cast<uint8>(EPanel::Hood), { 7, false });
+				Jeep->GetBodywork()->SetPaint(Paint);
+			}
 			Mark = StepTime + 4.0;
 			return false;
 		}
@@ -361,6 +368,10 @@ bool AOffroadAutoTest::RunSave()
 		{
 		case 0:
 			Check(Told(TEXT("Partie reprise")), TEXT("le jeu dit ou l'on reprend"));
+			{
+				const FJeepPaint& Paint = Jeep->GetBodywork()->GetPaint();
+				Check(Paint.Of[static_cast<int32>(EPanel::Hood)] == FJeepPaint::FCoat{ 7, false } && Paint.Of[static_cast<int32>(EPanel::Roof)] == FJeepPaint::FCoat{ 9, true }, TEXT("la jeep a garde ses couleurs : kaki mat, capot orange"));
+			}
 			Check(Jeep->IsHoodOpen() && Player->Inventory.Hands && Player->Inventory.Hands->Spec->Id == "carte" && Player->Inventory.Backpack.Width() == 6, TEXT("capot ouvert, carte en main, sac a dos"));
 			Handed.Place[0] = Jeep->GetActorLocation().X; Handed.Place[1] = Jeep->GetActorLocation().Y; Handed.Place[2] = Jeep->GetActorLocation().Z;
 			Mark = StepTime + 3.0;
@@ -480,5 +491,6 @@ bool AOffroadAutoTest::RunSave()
 	const double CarUp = Jeep->GetActorLocation().Z * 0.01 - Terrain->MeshHeightM(Jeep->GetActorLocation().X * 0.01, Jeep->GetActorLocation().Y * 0.01);
 	Check(Lost == 0 && CarUp > 0.2 && CarUp < 1.6, FString::Printf(TEXT("ses objets et la jeep sont poses au sol (%d perdus, jeep a %.2f m)"), Lost, CarUp));
 	Check(Told(TEXT("Partie reprise")) && Now.Things.Num() > 15 && Now.Tiles > 0 && FVector2D::Distance(FVector2D(Now.Me), FVector2D(Now.Jeep)) < 6000.0 && FVector2D(Now.Jeep).Size() > 1.0e5, FString::Printf(TEXT("une ancienne partie se relit (%d objets, %d carres de sol creuse)"), Now.Things.Num(), Now.Tiles));
+	Check(Jeep->GetBodywork()->GetPaint() == FJeepPaint(), TEXT("sa jeep, d'avant la peinture, est vert fonce"));
 	return true;
 }

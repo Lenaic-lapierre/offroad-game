@@ -24,6 +24,8 @@ public:
 
 	// La chaine transporte le moteur entre la jeep et l'etabli. FromTrunk : c'est un bloc pris dans le coffre.
 	void StartHoist(const FVector& JeepEngine, bool bToStand, bool bInFromTrunk = false);
+	// Ou est l'origine du dessin d'un moteur pose sur l'etabli.
+	FVector StandEngineAt() const { return StandLocation() + FVector(0, 0, 13); }
 	// Sort l'ancien moteur, puis pose le nouveau. A appeler apres l'echange : l'etabli contient deja l'ancien.
 	void StartExchange(const FVector& JeepEngine, double NewLengthCm);
 	bool IsHoistBusy() const { return HoistTime >= 0.0; }
@@ -51,9 +53,15 @@ private:
 	void DrawChain(const FVector& HookWorld);
 
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> StandEngine;
+	TObjectPtr<USceneComponent> StandEngine;
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> NewEngine;   // pendant un echange
+	TObjectPtr<USceneComponent> NewEngine;   // pendant un echange
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> StandParts;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> NewParts;
+	uint32 StandLook = 0;
+	double StandLength = 70.0;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Beam;
 	UPROPERTY()

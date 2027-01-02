@@ -1,4 +1,4 @@
-# Compile et lance les tests du coeur de simulation, sans Unreal.
+# Compile et lance les tests du coeur de simulation, sans Unreal.  Un seul essai : run-tests.ps1 Pieces
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'Intermediate\Tests'
@@ -7,6 +7,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = & $vswhere -latest -products * -property installationPath
 $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+$want = if (Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Filter '14.50*' -ErrorAction SilentlyContinue) { '-vcvars_ver=14.50' } else { '' }   # absent de ce PC : celui qui est installe
 
 # 14.50 : le compilateur pris en charge par Unreal 5.8.
 # Les avertissements 4456 a 4459 sont des erreurs dans Unreal, donc ici aussi.
@@ -20,12 +21,12 @@ Set-Content -Path $bat -Encoding Default -Value @"
 @echo off
 cd /d "$root"
 set "PATH=%PATH%;%ProgramFiles(x86)%\Microsoft Visual Studio\Installer"
-call "$vcvars" -vcvars_ver=14.50 >nul || exit /b 1
+call "$vcvars" $want >nul || exit /b 1
 $cl
 "@
 
 & cmd.exe /c "`"$bat`""
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-& (Join-Path $out 'SimTests.exe')
+& (Join-Path $out 'SimTests.exe') @args   # un nom d'essai : celui-la seulement
 exit $LASTEXITCODE

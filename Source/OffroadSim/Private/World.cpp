@@ -79,7 +79,13 @@ namespace offroad
 	double yard::Outside(double X, double Y)
 	{
 		if (valley::OnTestGround) { return 1.0e9; }
-		return std::hypot(std::max({ MinX - X, X - MaxX, 0.0 }), std::max(std::abs(Y) - HalfY, 0.0));
+		return std::min(std::hypot(std::max({ MinX - X, X - MaxX, 0.0 }), std::max(std::abs(Y) - HalfY, 0.0)), show::Outside(X, Y));
+	}
+
+	double show::Outside(double X, double Y)
+	{
+		if (valley::OnTestGround) { return 1.0e9; }
+		return std::hypot(std::max({ MinX - X, X - MaxX, 0.0 }), std::max({ MinY - Y, Y - MaxY, 0.0 }));
 	}
 
 	namespace valley
@@ -1276,6 +1282,8 @@ namespace offroad
 			}
 			const double Raw = PreparedM(X, Y) + Small * (1.0 - OnTrack) * Smooth(0.0, 12.0, yard::Outside(X, Y));
 			H = Wild < 1.0 ? Lerp(H, Raw, Wild) : Raw;
+			const double Show = show::Outside(X, Y);
+			if (Show < show::BankM) { H *= Smooth(0.0, show::BankM, Show); }   // a plat, puis un talus
 		}
 		if (OnTrack > 0.0)
 		{

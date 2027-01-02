@@ -25,7 +25,9 @@
 #include "OffroadLink.h"
 #include "OffroadSave.h"
 #include "OffroadSession.h"
+#include "OffroadPartShapes.h"
 #include "OffroadShapes.h"
+#include "OffroadShowroom.h"
 #include "OffroadSoundscape.h"
 #include "OffroadTerrain.h"
 
@@ -71,6 +73,9 @@ void AOffroadCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 	PlayerInputComponent->BindKey(EKeys::H, IE_Pressed, this, &AOffroadCharacter::HoistEngine);
 	PlayerInputComponent->BindKey(EKeys::U, IE_Pressed, this, &AOffroadCharacter::UseLift);
 	PlayerInputComponent->BindKey(EKeys::K, IE_Pressed, this, &AOffroadCharacter::UseJack);
+	PlayerInputComponent->BindKey(EKeys::P, IE_Pressed, this, &AOffroadCharacter::TogglePaint);
+	PlayerInputComponent->BindKey(EKeys::B, IE_Pressed, this, &AOffroadCharacter::TurnFinish);
+	PlayerInputComponent->BindKey(EKeys::T, IE_Pressed, this, &AOffroadCharacter::PaintWhole);
 	PlayerInputComponent->BindKey(EKeys::I, IE_Pressed, this, &AOffroadCharacter::ToggleInventory);
 	PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, this, &AOffroadCharacter::ToggleTorch);
 	PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &AOffroadCharacter::ToggleRain);
@@ -221,7 +226,11 @@ void AOffroadCharacter::Tick(float DeltaSeconds)
 	APlayerController* Player = Cast<APlayerController>(GetController());
 	const AOffroadHUD* Screen = GetScreen();
 	AimedItem = nullptr;
+	AimedShow = -1;
 	if (!Player) { return; }
+	// La porte arriere reste ouverte tant qu'on fouille le coffre.
+	if (Jeep) { Jeep->GetBodywork()->KeepTailgate(Screen && Screen->IsTrunkOpen()); }
+	if (bPainting && !IsPainting()) { bPainting = false; }
 	if (UOffroadSession* Session = UOffroadSession::Get(GetWorld())) { for (const FString& Text : Session->TakeNews()) { Say(Text); } }
 	if (const AOffroadAlp* Alps = bFlying ? nullptr : AOffroadAlp::Get(GetWorld()))
 	{
@@ -254,6 +263,7 @@ void AOffroadCharacter::Tick(float DeltaSeconds)
 		FCollisionShape::MakeSphere(9.0f), FCollisionQueryParams(SCENE_QUERY_STAT(OffroadAim), false, this)))
 	{
 		AimedItem = Cast<AOffroadItemActor>(Hit.GetActor());
+		if (const AOffroadShowroom* Show = Cast<AOffroadShowroom>(Hit.GetActor())) { AimedShow = Show->IndexOf(Hit.GetComponent()); }
 		AimedFar = Hit.Distance;
 	}
 }
@@ -312,7 +322,7 @@ void AOffroadCharacter::ToggleRain()
 void AOffroadCharacter::RefreshHeldItem()
 {
 	// L'hote sait ce que porte chacun, et le dit aux autres.
-	if (HasAuthority()) { Carried = Inventory.Hands ? static_cast<uint8>(Inventory.Hands->Spec - Catalogue().data() + 1) : 0; }
+	if (HasAuthority()) { Carried = Inventory.Hands ? static_cast<uint16>(Inventory.Hands->Spec - Catalogue().data() + 1) : 0; }
 	const bool bHere = IsLocallyControlled();
 	if (!bHere && !Body->IsBuilt()) { return; }
 	const std::uint32_t Uid = bHere ? (Inventory.Hands ? Inventory.Hands->Uid : 0) : (Carried == 0 ? 0 : 0x80000000u + Carried);
@@ -321,6 +331,19 @@ void AOffroadCharacter::RefreshHeldItem()
 	if (HeldMesh) { HeldMesh->DestroyComponent(); HeldMesh = nullptr; }
 	const ItemSpec* Spec = !bHere && Carried > 0 && Carried <= Catalogue().size() ? &Catalogue()[Carried - 1] : bHere && Inventory.Hands ? Inventory.Hands->Spec : nullptr;
 	if (!Spec) { return; }
+	if (OffroadPartShapes::Draws(*Spec))
+	{
+		using OffroadPartShapes::EPose;
+		const double Condition = bHere ? Inventory.Hands->Condition : 0.9;
+		const OffroadPartShapes::FShape& Shape = OffroadPartShapes::Of(*Spec, Condition, EPose::Loose);
+		// Les mains sont au milieu de la piece. Une grosse piece se tient plus loin et plus bas, pour voir ou l'on va.
+		const double Big = FMath::Max(Shape.Size.X, Shape.Size.Y);
+		const FTransform Turned = Shape.Rest * FTransform(FRotator(0, 90, 0), FVector(0, 0, -0.5 * Shape.Size.Z));
+		HeldMesh = bHere ? OffroadPartShapes::Add(this, Camera, *Spec, Condition, EPose::Loose, Turned * FTransform(FRotator(0, 12, 0), FVector(62.0 + 0.25 * Big, 10, -30.0 - 0.16 * Big - 0.25 * Shape.Size.Z)))
+			: OffroadPartShapes::Add(this, Body->GetChest(), *Spec, Condition, EPose::Loose, Turned * FTransform(FVector(20.0 + 0.5 * Shape.Size.Y, 0, 14)));
+		HeldMesh->SetCastShadow(!bHere);
+		return;
+	}
 	const FVector Size = OffroadShapes::SizeOf(*Spec);
 	// Porte en travers, devant soi. Chez un ami, contre sa poitrine.
 	HeldMesh = bHere
@@ -391,6 +414,7 @@ AOffroadCharacter::FTouch AOffroadCharacter::Touching() const
 	double Nearest = 1.0e9;
 	const auto Offer = [&](double Far, double Reach, const FTouch& What) { if (Far >= 0.0 && Far < Reach && Far < Nearest) { Nearest = Far; Best = What; } };
 	if (AimedItem) { Offer(AimedFar, 1.0e8, { ETouch::Item }); }
+	if (AimedShow >= 0 && !IsFlying()) { Offer(AimedFar, 1.0e8, { ETouch::Show, 0, static_cast<uint32>(AimedShow) }); }
 	if (const AOffroadAlp* Alps = IsFlying() ? nullptr : AOffroadAlp::Get(GetWorld()))
 	{
 		const FVector Eyes = Camera->GetComponentLocation();
@@ -530,6 +554,8 @@ bool AOffroadCharacter::Perform(const FDeed& Deed)
 	case FDeed::EKind::Jack: return RunJack();
 	case FDeed::EKind::Hood: return OpenHood(Deed.Index != 0);
 	case FDeed::EKind::Move: return MoveHere(Deed.Move);
+	case FDeed::EKind::Show: return TakeExhibit(static_cast<int32>(Deed.Uid));
+	case FDeed::EKind::Paint: return PaintHere(Deed.Point, Deed.Index);
 	default: return false;
 	}
 }
@@ -634,6 +660,49 @@ bool AOffroadCharacter::PutDown()
 	return true;
 }
 
+void AOffroadCharacter::TakeShown(int32 Index)
+{
+	FDeed Deed;
+	Deed.Kind = FDeed::EKind::Show;
+	Deed.Uid = static_cast<uint32>(Index);
+	Do(Deed);
+}
+
+bool AOffroadCharacter::TakeExhibit(int32 Index)
+{
+	const AOffroadShowroom* Show = AOffroadShowroom::Get(GetWorld());
+	if (!Show || !Show->GetExhibits().IsValidIndex(Index)) { return false; }
+	const AOffroadShowroom::FExhibit& One = Show->GetExhibits()[Index];
+	if (FVector::Dist2D(Here(), Show->Where(Index)) > 500.0) { Say(TEXT("C'est trop loin")); return false; }
+	if (One.bEngine)
+	{
+		if (Garage->IsHoistBusy()) { Say(TEXT("La chaîne du garage travaille déjà")); return false; }
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (Garage->Stand.HasBlock() && Now > ReplaceUntil)
+		{
+			ReplaceUntil = Now + 6.0;
+			Say(FString::Printf(TEXT("Il y a déjà un moteur sur l'établi (%s). Appuie encore une fois pour le remplacer"), *OffroadShapes::ToF(Garage->Stand.Block()->Spec->Name)));
+			return false;
+		}
+		ReplaceUntil = -1.0;
+		Garage->Stand = AOffroadShowroom::MakeEngine(*One.Spec, One.Condition);
+		Noise(Hit::Thump, Garage->StandLocation(), 0.9);
+		Say(TEXT("Moteur complet posé sur l'établi du garage. La chaîne [H] le met dans la jeep"));
+		return true;
+	}
+	if (Inventory.Hands)
+	{
+		if (Inventory.Hands->Spec != One.Spec) { Say(TEXT("Tu as déjà un objet dans les mains")); return false; }
+		Inventory.Hands.reset();
+		Noise(Hit::Thump, Show->Where(Index), 0.3);
+		Say(TEXT("Remis à sa place"));
+		return true;
+	}
+	Inventory.Hands = MakeItem(One.Spec->Id, One.Condition);
+	Noise(Hit::Thump, Show->Where(Index), 0.35);
+	return true;
+}
+
 void AOffroadCharacter::Interact()
 {
 	AOffroadHUD* Screen = GetScreen();
@@ -644,10 +713,17 @@ void AOffroadCharacter::Interact()
 		return;
 	}
 	if (Pending != 0) { return; }
+	if (IsPainting())
+	{
+		const int32 Panel = AimedPanel();
+		if (Panel >= 0) { PaintPanel(static_cast<uint8>(Panel)); }
+		return;
+	}
 	const FTouch Touch = Touching();
 	switch (Touch.What)
 	{
 	case ETouch::Item: PickUpItem(AimedItem); break;
+	case ETouch::Show: TakeShown(static_cast<int32>(Touch.Uid)); break;
 	case ETouch::Door:
 		if (Inventory.Hands) { Say(TEXT("Pose d'abord ce que tu portes")); } else { EnterJeep(Touch.Seat); }
 		break;
@@ -737,7 +813,7 @@ bool AOffroadCharacter::MoveHere(const MoveOrder& Order)
 	if (Result == PlaceResult::TooHeavy) { Say(FString::Printf(TEXT("%.0f kg : trop lourd à sortir à la main"), HeavyKg)); }
 	else if (Result == PlaceResult::NothingToPlace) { Say(TEXT("Trop tard, quelqu'un vient de le prendre")); }
 	else if (Result != PlaceResult::Ok) { Say(OffroadShapes::ToF(Describe(Result))); }
-	if (Result == PlaceResult::Ok && Order.UsesTrunk()) { Jeep->OnLoadChanged(); }
+	if (Result == PlaceResult::Ok && Order.UsesTrunk()) { Jeep->OnLoadChanged(); if (bActing) { Jeep->GetBodywork()->OpenTailgate(); } }
 	return Result == PlaceResult::Ok;
 }
 
@@ -850,7 +926,7 @@ void AOffroadCharacter::ApplySeat()
 	ShownSeat = Seat;
 	if (Before == DriverSeat && Jeep->GetDriver() == this) { Jeep->SetDriver(nullptr); }
 	if (Seat == DriverSeat) { Jeep->SetDriver(this); }
-	Jeep->PlayDoor();
+	Jeep->PlayDoor(Seat != 0 ? Seat : Before);
 
 	EndFlight();
 	SetActorEnableCollision(Seat == 0);
@@ -977,6 +1053,27 @@ TArray<FWorkPoint> AOffroadCharacter::CollectWorkPoints() const
 	const int32 Jacked = Jeep->GetJackedWheel();
 	// Sur le terrain : la roue levee au cric, et ce qu'on atteint sous le capot.
 	const bool bHood = Jeep->IsHoodOpen() && NearHood() && Jeep->GetLiftCm() < 1.0 && HasNearby("boite_outils");
+	// Une chaine se met a la main, roue au sol, n'importe ou.
+	const bool bHoldsChain = Inventory.Hands && Inventory.Hands->Spec->Kind == ItemKind::Chain;
+	const auto NearCorner = [&](int32 W) { return FVector::Dist2D(Here(), Jeep->PartLocation(WheelSlot(W))) < 200.0; };
+	{
+		FScopeLock Lock(&Jeep->SimLock);
+		for (int32 W = 0; W < WheelCount; ++W)
+		{
+			const Slot Where = ChainSlot(W);
+			const std::optional<Item>& On = Jeep->Sim.Part(Where);
+			if (!NearCorner(W) || (!On && !(bHoldsChain && Jeep->Sim.Part(WheelSlot(W))))) { continue; }
+			FWorkPoint P;
+			P.Index = static_cast<int32>(Where);
+			P.Location = Jeep->WheelTop(W);
+			P.Report.Where = Where;
+			P.Report.Name = SlotName(Where);
+			P.Report.Missing = true;
+			P.Report.State = "Aucune";
+			if (On) { for (const PartReport& Report : Jeep->Sim.Inspect()) { if (Report.Where == Where) { P.Report = Report; } } }
+			Points.Add(P);
+		}
+	}
 	if (!bWorkshop && Jacked < 0 && !bHood) { return Points; }
 
 	const auto AddEngine = [&Points](const EngineBuild& Motor, const std::vector<PartReport>& Reports, const FVector& Base, const FTransform& Frame, bool bOnStand)
@@ -993,14 +1090,15 @@ TArray<FWorkPoint> AOffroadCharacter::CollectWorkPoints() const
 			if (Next < Reports.size()) { P.Report = Reports[Next++]; }
 			Points.Add(P);
 		};
-		Put(FWorkPoint::EKind::Block, 0, FVector(0, 0, -14));
+		Put(FWorkPoint::EKind::Block, 0, FVector(0, 0, -10));
 		if (!Motor.HasBlock()) { return; }
-		Put(FWorkPoint::EKind::EnginePart, static_cast<int32>(EngineSlot::Head), FVector(0, 0, 14));
-		Put(FWorkPoint::EKind::EnginePart, static_cast<int32>(EngineSlot::Intake), FVector(8, 34, 18));
-		Put(FWorkPoint::EKind::EnginePart, static_cast<int32>(EngineSlot::Exhaust), FVector(-8, -34, 6));
+		const auto Spot = [&Motor](EngineSlot Where) { return OffroadPartShapes::EngineSpot(*Motor.Block()->Spec, Where); };
+		Put(FWorkPoint::EKind::EnginePart, static_cast<int32>(EngineSlot::Head), Spot(EngineSlot::Head));
+		Put(FWorkPoint::EKind::EnginePart, static_cast<int32>(EngineSlot::Intake), Spot(EngineSlot::Intake));
+		Put(FWorkPoint::EKind::EnginePart, static_cast<int32>(EngineSlot::Exhaust), Spot(EngineSlot::Exhaust));
 		if (Motor.Part(EngineSlot::Turbo))
 		{
-			Put(FWorkPoint::EKind::EnginePart, static_cast<int32>(EngineSlot::Turbo), FVector(26, -34, 24));
+			Put(FWorkPoint::EKind::EnginePart, static_cast<int32>(EngineSlot::Turbo), Spot(EngineSlot::Turbo));
 		}
 		else
 		{
@@ -1008,7 +1106,7 @@ TArray<FWorkPoint> AOffroadCharacter::CollectWorkPoints() const
 			P.Kind = FWorkPoint::EKind::EnginePart;
 			P.Index = static_cast<int32>(EngineSlot::Turbo);
 			P.bOnStand = bOnStand;
-			P.Location = Base + Frame.TransformVectorNoScale(FVector(26, -34, 24));
+			P.Location = Base + Frame.TransformVectorNoScale(Spot(EngineSlot::Turbo));
 			P.Report.Name = "Turbo";
 			P.Report.Missing = true;
 			P.Report.State = "Absent";
@@ -1021,7 +1119,7 @@ TArray<FWorkPoint> AOffroadCharacter::CollectWorkPoints() const
 			const int32 Count = Motor.Cylinders();
 			for (int32 C = 0; C < Count; ++C)
 			{
-				Put(FWorkPoint::EKind::Piston, C, FVector((C - 0.5 * (Count - 1)) * 16.0, 0, 28));
+				Put(FWorkPoint::EKind::Piston, C, OffroadPartShapes::PistonSpot(*Motor.Block()->Spec, C));
 			}
 		}
 	};
@@ -1033,7 +1131,8 @@ TArray<FWorkPoint> AOffroadCharacter::CollectWorkPoints() const
 		for (const PartReport& Report : Reports)
 		{
 			if (Report.Where == Slot::Engine) { Engine.push_back(Report); continue; }
-			if (!bWorkshop && !(Jacked >= 0 && Report.Where == WheelSlot(Jacked)) && !(bHood && Report.Where == Slot::Radiator)) { continue; }
+			if (Report.Where >= Slot::ChainFL) { continue; }   // deja dit plus haut
+			if (!bWorkshop && !(Jacked >= 0 && (Report.Where == WheelSlot(Jacked) || Report.Where == BrakeSlot(Jacked))) && !(bHood && Report.Where == Slot::Radiator)) { continue; }
 			FWorkPoint P;
 			P.Index = static_cast<int32>(Report.Where);
 			P.Location = Jeep->PartLocation(Report.Where);
@@ -1049,7 +1148,7 @@ TArray<FWorkPoint> AOffroadCharacter::CollectWorkPoints() const
 	Reader.Motor = Garage->Stand;
 	std::vector<PartReport> OnStand;
 	for (const PartReport& Report : Reader.Inspect()) { if (Report.Where == Slot::Engine) { OnStand.push_back(Report); } }
-	AddEngine(Garage->Stand, OnStand, Garage->StandLocation() + FVector(0, 0, 12), Garage->GetActorTransform(), true);
+	AddEngine(Garage->Stand, OnStand, Garage->StandEngineAt(), Garage->GetActorTransform(), true);
 	return Points;
 }
 
@@ -1060,6 +1159,13 @@ TArray<FWorkPoint> AOffroadCharacter::VisibleWorkPoints() const
 	const FVector Eye = Camera->GetComponentLocation(), Look = Camera->GetForwardVector();
 	const FVector Seen = Jeep->GetActorTransform().InverseTransformPosition(Eye);
 	const bool bLifted = Jeep->GetLiftCm() > 40.0;
+	// Le frein est derriere la roue : on ne montre que celui des deux sur lequel on peut agir.
+	bool bWheelOn[WheelCount];
+	{
+		FScopeLock Lock(&Jeep->SimLock);
+		for (int32 W = 0; W < WheelCount; ++W) { bWheelOn[W] = Jeep->Sim.Part(WheelSlot(W)).has_value(); }
+	}
+	const bool bHoldsWheel = Inventory.Hands && Inventory.Hands->Spec->Kind == ItemKind::Wheel, bHoldsChain = Inventory.Hands && Inventory.Hands->Spec->Kind == ItemKind::Chain;
 	Points.RemoveAll([&](const FWorkPoint& P)
 	{
 		const FVector To = P.Location - Eye;
@@ -1071,6 +1177,12 @@ TArray<FWorkPoint> AOffroadCharacter::VisibleWorkPoints() const
 			return Jeep->ActorLineTraceSingle(Hit, Eye, P.Location, ECC_Visibility, FCollisionQueryParams());
 		}
 		const Slot Where = static_cast<Slot>(P.Index);
+		if (P.Kind == FWorkPoint::EKind::JeepSlot)
+		{
+			if (bHoldsChain && Where < Slot::ChainFL) { return true; }
+			if (Where >= Slot::BrakeFL && Where < Slot::ChainFL && (bWheelOn[WheelOf(Where)] || bHoldsWheel)) { return true; }
+			if (Where >= Slot::WheelFL && Where < Slot::BrakeFL && !bWheelOn[WheelOf(Where)] && !bHoldsWheel) { return true; }
+		}
 		// Le moteur et le radiateur : par le capot ouvert, depuis l'avant de la jeep.
 		if (P.Kind != FWorkPoint::EKind::JeepSlot || Where == Slot::Radiator) { return !Jeep->IsHoodOpen() || Seen.X < 20.0; }
 		// Roues, ressorts et amortisseurs : ceux du cote ou l'on se tient, roue montee ou non.
@@ -1254,7 +1366,7 @@ bool AOffroadCharacter::MoveEngine()
 	}
 	if (Result == WorkResult::Ok)
 	{
-		if (bExchange) { Garage->StartExchange(Jeep->EngineLocation(), Jeep->Sim.Motor.Block()->Spec->LengthCm); }
+		if (bExchange) { Garage->StartExchange(Jeep->EngineLocation(), OffroadPartShapes::EngineLength(*Jeep->Sim.Motor.Block()->Spec)); }
 		else { Garage->StartHoist(Jeep->EngineLocation(), bOut); }
 		Noise(Hit::Chain, Jeep->EngineLocation(), 1.0);
 		Say(bExchange ? TEXT("La chaîne sort l'ancien moteur, puis pose le nouveau")
@@ -1332,6 +1444,57 @@ bool AOffroadCharacter::RunJack()
 	return true;
 }
 
+// --- Peinture ---------------------------------------------------------------
+
+bool AOffroadCharacter::IsPainting() const
+{
+	const AOffroadHUD* Screen = GetScreen();
+	return bPainting && !IsAboard() && !IsFlying() && InWorkshop() && !(Screen && Screen->IsInventoryOpen());
+}
+
+void AOffroadCharacter::TogglePaint()
+{
+	if (IsAboard() || IsFlying()) { return; }
+	const AOffroadHUD* Screen = GetScreen();
+	if (Screen && Screen->IsInventoryOpen()) { return; }
+	if (!bPainting && !InWorkshop()) { Say(TEXT("La jeep se repeint à l'atelier du garage")); return; }
+	bPainting = !bPainting;
+}
+
+int32 AOffroadCharacter::AimedPanel() const
+{
+	if (!Jeep) { return -1; }
+	const FTransform Car(Jeep->GetActorQuat(), Jeep->GetActorLocation());
+	return Jeep->GetBodywork()->Aimed(Car.InverseTransformPosition(Camera->GetComponentLocation()), Car.InverseTransformVector(Camera->GetForwardVector()));
+}
+
+void AOffroadCharacter::PickTint(int32 Step)
+{
+	const int32 Count = FJeepPaint::Tints().Num();
+	Brush.Tint = static_cast<uint8>((Brush.Tint + Step + Count) % Count);
+}
+
+void AOffroadCharacter::PaintPanel(uint8 Panel)
+{
+	FDeed Deed;
+	Deed.Kind = FDeed::EKind::Paint;
+	Deed.Point = Panel;
+	Deed.Index = Brush.Code();
+	Do(Deed);
+}
+
+bool AOffroadCharacter::PaintHere(uint8 Panel, uint8 Code)
+{
+	FJeepPaint::FCoat Coat;
+	if (!InWorkshop() || (Panel >= FJeepPaint::Panels && Panel != FJeepPaint::WholeCar) || !FJeepPaint::FCoat::Decode(Code, Coat)) { return false; }
+	FJeepPaint Paint = Jeep->GetBodywork()->GetPaint();
+	Paint.Set(Panel, Coat);
+	if (Paint == Jeep->GetBodywork()->GetPaint()) { return false; }
+	Jeep->GetBodywork()->SetPaint(Paint);
+	Noise(Hit::Tool, Jeep->GetActorLocation(), 0.4);
+	return true;
+}
+
 // --- Ecran d'inventaire -----------------------------------------------------
 
 void AOffroadCharacter::ToggleInventory() { if (AOffroadHUD* Screen = GetScreen()) { Screen->ToggleInventory(this); } }
@@ -1340,6 +1503,7 @@ void AOffroadCharacter::CloseInventory()
 {
 	AOffroadHUD* Screen = GetScreen();
 	if (Screen && Screen->IsInventoryOpen()) { Screen->ToggleInventory(this); }
+	else if (bPainting) { bPainting = false; }
 	else if (Screen && Screen->IsPanelOpen()) { Screen->TogglePanel(); }
 }
 void AOffroadCharacter::SwitchContainer() { if (AOffroadHUD* Screen = GetScreen()) { Screen->SwitchContainer(); } }

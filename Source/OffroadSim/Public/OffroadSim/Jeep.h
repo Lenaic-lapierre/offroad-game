@@ -22,13 +22,21 @@ namespace offroad
 		SpringFL, SpringFR, SpringRL, SpringRR,
 		DamperFL, DamperFR, DamperRL, DamperRR,
 		WheelFL, WheelFR, WheelRL, WheelRR,
+		BrakeFL, BrakeFR, BrakeRL, BrakeRR,
+		ChainFL, ChainFR, ChainRL, ChainRR,   // par-dessus le pneu, une par roue, jamais obligatoires
 		Count
 	};
 	constexpr int SlotCount = static_cast<int>(Slot::Count);
+	// Les parties d'avant les freins et les chaines n'ont que ces emplacements-la.
+	constexpr int FirstSlots = static_cast<int>(Slot::BrakeFL);
 
 	inline Slot SpringSlot(int Wheel) { return static_cast<Slot>(static_cast<int>(Slot::SpringFL) + Wheel); }
 	inline Slot DamperSlot(int Wheel) { return static_cast<Slot>(static_cast<int>(Slot::DamperFL) + Wheel); }
 	inline Slot WheelSlot(int Wheel) { return static_cast<Slot>(static_cast<int>(Slot::WheelFL) + Wheel); }
+	inline Slot BrakeSlot(int Wheel) { return static_cast<Slot>(static_cast<int>(Slot::BrakeFL) + Wheel); }
+	inline Slot ChainSlot(int Wheel) { return static_cast<Slot>(static_cast<int>(Slot::ChainFL) + Wheel); }
+	// La roue a laquelle se rattache cet emplacement, ou -1.
+	inline int WheelOf(Slot Where) { const int I = static_cast<int>(Where) - static_cast<int>(Slot::SpringFL); return I < 0 ? -1 : I % WheelCount; }
 	OFFROADSIM_API const char* SlotName(Slot Where);
 
 	// Position d'une piece, en metres : avant, droite, hauteur au-dessus du sol.
@@ -41,7 +49,7 @@ namespace offroad
 		double Brake = 0.0;      // 0 a 1
 		bool Handbrake = false;  // roues arriere
 		bool Parked = false;     // frein a main reste serre, meme sans tenir la touche
-		int Gear = 1;            // -1 marche arriere, 0 point mort, 1 a 4
+		int Gear = 1;            // -1 marche arriere, 0 point mort, 1 a GearCount()
 		bool RearEngaged = false;// levier 4x4
 		bool LowRange = false;   // gamme courte
 		bool LockFront = false;
@@ -150,6 +158,8 @@ namespace offroad
 		double EngineRpm() const { return Rpm; }
 		// Regime que les roues imposeraient au moteur dans ce rapport, a la vitesse actuelle.
 		double RpmInGear(const Controls& Input, int Gear) const;
+		// Nombre de rapports de la boite montee.
+		int GearCount() const;
 		double EngineTempC() const { return TempC; }
 		void HeatForTest(double Celsius) { TempC = Celsius; }
 		double BoostBar() const { return Boost; }
@@ -157,6 +167,11 @@ namespace offroad
 		double WheelRadius(int Wheel) const;
 		double WheelWidth(int Wheel) const;
 		double WheelSink(int Wheel) const { return Wheels[Wheel].SinkM; }
+		// La chaine est montee et tient encore.
+		bool IsChained(int Wheel) const;
+		double BrakeTempC(int Wheel) const { return Wheels[Wheel].BrakeC; }
+		// 1 : ce frein a toute sa force d'origine a lui. Baisse quand il est trop chaud.
+		double BrakeFade(int Wheel) const;
 		// La roue est posee sur une planche : elle n'est plus enterree.
 		void LiftWheel(int Wheel) { Wheels[Wheel].SinkM = 0.0; }
 
@@ -177,9 +192,16 @@ namespace offroad
 			double StretchX = 0.0;  // deformation du pneu au sol, en m
 			double StretchY = 0.0;
 			double SinkM = 0.0;     // sous la surface d'origine
+			double BrakeC = 20.0;   // temperature du frein
 		};
 
 		double ConditionOf(Slot Where) const;
+		// Tours moteur par tour de roue. 0 au point mort, negatif en marche arriere.
+		double TotalRatio(int Gear, bool LowRange) const;
+		// Adherence du pneu et de sa chaine sur ce sol, usure comprise. 1 = le pneu d'origine neuf.
+		double GripFactor(int Wheel, const Soil& Ground) const;
+		double BrakeTorque(int Wheel) const;
+		void WearChain(int Wheel, double Dt, double SpeedMs, double SlipMs, const Soil& Ground);
 		double SpringForce(int Wheel, double StrutLengthM, double StrutSpeed) const;
 		void UpdateTemperature(double Dt, double PowerW, double AirSpeed, double DisplacementL);
 

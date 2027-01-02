@@ -34,13 +34,65 @@ namespace offroad
 		constexpr double SubStep = 0.001;
 		constexpr double RadPerRpm = 2.0 * Pi / 60.0;
 
-		// Tours moteur par tour de roue. 0 au point mort, negatif en marche arriere.
-		double TotalRatio(int Gear, bool LowRange)
-		{
-			if (Gear == 0) { return 0.0; }
-			const double Box = Gear > 0 ? tuning::GearRatios[std::min(Gear, 4) - 1] : -tuning::ReverseRatio;
-			return Box * tuning::FinalRatio * (LowRange ? tuning::LowRangeRatio : 1.0);
-		}
+	}
+
+	int Jeep::GearCount() const
+	{
+		const auto& Box = Part(Slot::Gearbox);
+		return Box && !Box->Spec->Ratios.empty() ? static_cast<int>(Box->Spec->Ratios.size()) : 4;
+	}
+
+	double Jeep::TotalRatio(int Gear, bool LowRange) const
+	{
+		const auto& Box = Part(Slot::Gearbox);
+		const auto& Transfer = Part(Slot::TransferCase);
+		if (Gear == 0 || !Box || Box->Spec->Ratios.empty()) { return 0.0; }
+		const double Turns = Gear > 0 ? Box->Spec->Ratios[static_cast<size_t>(std::min(Gear, GearCount()) - 1)] : -Box->Spec->ReverseRatio;
+		return Turns * tuning::FinalRatio * (LowRange && Transfer ? Transfer->Spec->LowRatio : 1.0);
+	}
+
+	// --- Pneus, chaines et freins -------------------------------------------------
+
+	bool Jeep::IsChained(int Wheel) const
+	{
+		return Part(WheelSlot(Wheel)) && ConditionOf(ChainSlot(Wheel)) > 0.0;
+	}
+
+	double Jeep::GripFactor(int Wheel, const Soil& Ground) const
+	{
+		const auto& Tyre = Part(WheelSlot(Wheel));
+		if (!Tyre) { return 0.5 * 0.6; }
+		const double Rubber = TreadOn(*Tyre->Spec, Ground) * tuning::TyreHealth(Tyre->Condition) * (Tyre->Punctured ? 0.6 : 1.0);
+		if (!IsChained(Wheel)) { return Rubber; }
+		// Ce sont les maillons qui touchent le sol. Le pneu dessous ne compte plus que pour un quart.
+		const Item& Chain = *Part(ChainSlot(Wheel));
+		const double Links = TreadOn(*Chain.Spec, Ground) * (0.75 + 0.25 * Rubber);
+		return Rubber + (Links - Rubber) * tuning::ChainHealth(Chain.Condition);
+	}
+
+	void Jeep::WearChain(int Wheel, double Dt, double SpeedMs, double SlipMs, const Soil& Ground)
+	{
+		if (!IsChained(Wheel)) { return; }
+		// Sur la neige ou dans la boue, elle s'enfonce sans frotter. Sur le dur, chaque maillon s'ecrase et rape.
+		const double Hard = Ground.BearingModulus > 0.0 ? 0.0 : Ground.Kind == GroundKind::Gravel ? 0.5 : 1.0;
+		const double Over = std::max(0.0, std::abs(SpeedMs) - tuning::ChainSafeMs) / 10.0;
+		const double Wear = Hard * (std::abs(SpeedMs) * tuning::ChainHardWearPerM + std::max(0.0, std::abs(SlipMs) - 0.3) * tuning::ChainSlipWearPerM)
+			+ Over * Over * tuning::ChainFastWear * (0.35 + 0.65 * Hard);
+		Item& Chain = *Parts[static_cast<int>(ChainSlot(Wheel))];
+		Chain.Condition = std::max(0.0, Chain.Condition - Wear * Dt / Chain.Spec->Toughness);
+	}
+
+	double Jeep::BrakeFade(int Wheel) const
+	{
+		const auto& Brake = Part(BrakeSlot(Wheel));
+		if (!Brake) { return 0.0; }
+		return 1.0 - (1.0 - tuning::BrakeFadeLeft) * std::clamp((Wheels[Wheel].BrakeC - Brake->Spec->FadeC) / tuning::BrakeFadeSpanC, 0.0, 1.0);
+	}
+
+	double Jeep::BrakeTorque(int Wheel) const
+	{
+		const auto& Brake = Part(BrakeSlot(Wheel));
+		return Brake ? Brake->Spec->BrakeNm * tuning::BrakeHealth(Brake->Condition) * BrakeFade(Wheel) : 0.0;
 	}
 
 	double Jeep::WheelRadius(int Wheel) const
@@ -50,7 +102,7 @@ namespace offroad
 		{
 			return 0.20;   // on roule sur le moyeu
 		}
-		return Tyre->Spec->RadiusM - (Tyre->Punctured ? 0.05 : 0.0);
+		return Tyre->Spec->RadiusM - (Tyre->Punctured ? 0.05 : 0.0) + (IsChained(Wheel) ? tuning::ChainRadiusM : 0.0);
 	}
 
 	double Jeep::WheelWidth(int Wheel) const
@@ -153,7 +205,7 @@ namespace offroad
 			const bool Flat = !Tyre || Tyre->Punctured;
 			const double Width = WheelWidth(W);
 			const Soil& Ground = *Contact.Ground;
-			const double GripFactor = (Tyre ? Tyre->Spec->Grip : 0.5) * (Flat ? 0.6 : 1.0);
+			const bool Chained = IsChained(W);
 
 			const SinkResult Fresh = ComputeSink(Ground, Cur.LoadN, Cur.Radius, Width, Flat ? 0.0 : TyrePressureBar);
 			const double Rolled = std::abs(Contact.ForwardSpeed) * Dt;
@@ -176,7 +228,7 @@ namespace offroad
 			}
 
 			const double Area = std::max(Fresh.ContactAreaM2, Width * std::sqrt(2.0 * Cur.Radius * State.SinkM));
-			Cur.GripN = GripFactor * (Cur.LoadN * Ground.TanPhi + Ground.CohesionPa * Area);
+			Cur.GripN = GripFactor(W, Ground) * (Cur.LoadN * Ground.TanPhi + Ground.CohesionPa * Area);
 
 			// Avancer : tasser le sol devant, ou grimper le bord du trou si c'est plus facile.
 			const double Ahead = Contact.ForwardSpeed >= 0.0 ? Contact.RutFrontM : Contact.RutBackM;
@@ -184,11 +236,12 @@ namespace offroad
 			const double Cos = 1.0 - Lip / Cur.Radius;
 			const double Climb = Cur.LoadN * std::sqrt(std::max(0.0, 1.0 - Cos * Cos));
 			Cur.ResistanceN = std::min(CompactionForce(Ground, Width, Ahead, State.SinkM), Climb)
-				+ Cur.LoadN * (tuning::RollingResistance + (Flat ? 0.10 : 0.0));
+				+ Cur.LoadN * (tuning::RollingResistance + (Flat ? 0.10 : 0.0)
+					+ (Chained ? (Ground.BearingModulus > 0.0 ? tuning::ChainRollingSoft : tuning::ChainRollingHard) : 0.0));
 
 			const double Wall = State.SinkM - (Contact.SideSpeed > 0.0 ? Contact.RutRightM : Contact.RutLeftM);
 			Cur.WallN = std::min(WallForce(Ground, Wall, std::sqrt(8.0 * Cur.Radius * State.SinkM)), 1.2 * Cur.LoadN);
-			Cur.DigRate = Ground.DigPerSlipMeter;
+			Cur.DigRate = Ground.DigPerSlipMeter * (Chained ? tuning::ChainDig : 1.0);
 		}
 
 		// 2. Transmission. Share[W] : tours moteur par tour de roue, repartis sur les roues motrices.
@@ -201,8 +254,9 @@ namespace offroad
 		const double Ratio = TotalRatio(Input.Gear, Input.LowRange);
 		const bool Connected = DrivenCount > 0 && Ratio != 0.0;
 
-		const double FrontEff = tuning::ShaftEfficiency(ConditionOf(Slot::FrontShaft)) * tuning::DrivelineEfficiency;
-		const double RearEff = tuning::ShaftEfficiency(ConditionOf(Slot::RearShaft)) * tuning::DrivelineEfficiency;
+		const double BoxEff = tuning::GearHealth(ConditionOf(Slot::Gearbox)) * tuning::DrivelineEfficiency;
+		const double FrontEff = tuning::ShaftEfficiency(ConditionOf(Slot::FrontShaft)) * tuning::GearHealth(ConditionOf(Slot::FrontAxle)) * BoxEff;
+		const double RearEff = tuning::ShaftEfficiency(ConditionOf(Slot::RearShaft)) * tuning::GearHealth(ConditionOf(Slot::RearAxle)) * BoxEff;
 		std::array<double, WheelCount> Share = {};
 		std::array<double, WheelCount> Eff = {};
 		for (int W = 0; W < WheelCount; ++W)
@@ -214,7 +268,19 @@ namespace offroad
 
 		const int SubSteps = std::max(1, static_cast<int>(std::ceil(Dt / SubStep)));
 		const double H = Dt / SubSteps;
-		double EnginePowerSum = 0.0;
+		double EnginePowerSum = 0.0, EngineTorqueSum = 0.0;
+		// Une roue plus lourde ou plus grande est plus dure a lancer.
+		std::array<double, WheelCount> Heavy = {}, BrakeNm = {}, BrakeJ = {};
+		for (int W = 0; W < WheelCount; ++W)
+		{
+			const auto& Tyre = Part(WheelSlot(W));
+			const double Kg = (Tyre ? Tyre->Spec->MassKg : 6.0) + (IsChained(W) ? Part(ChainSlot(W))->Spec->MassKg : 0.0);
+			const double R = Tyre ? Tyre->Spec->RadiusM : 0.20;
+			Heavy[W] = tuning::WheelInertia * (Kg * R * R) / (tuning::WheelMassKg * tuning::WheelRadiusM * tuning::WheelRadiusM);
+			BrakeNm[W] = BrakeTorque(W);
+		}
+		const auto SlipLimit = [&](Slot Axle) { const auto& A = Part(Axle); return A ? std::min(1.0, A->Spec->SlipLimit * H * 1000.0) : 0.0; };
+		const double FrontLimit = SlipLimit(Slot::FrontAxle), RearLimit = SlipLimit(Slot::RearAxle);
 
 		for (int Sub = 0; Sub < SubSteps; ++Sub)
 		{
@@ -224,12 +290,13 @@ namespace offroad
 			{
 				GearedRpm += Share[W] * Wheels[W].Omega / RadPerRpm;
 			}
-			const double LaunchRpm = tuning::IdleRpm + Input.Throttle * 1100.0;
+			// Un moteur pointu se lance plus haut dans les tours : l'embrayage patine d'autant.
+			const double LaunchRpm = tuning::IdleRpm + Input.Throttle * 0.5 * Engine.BestRpm;
 			const bool Locked = Connected && GearedRpm > LaunchRpm;
 			const double TargetRpm = Connected ? std::max(GearedRpm, LaunchRpm)
 				: tuning::IdleRpm + Input.Throttle * (Engine.MaxRpm - tuning::IdleRpm);
 			Rpm = Engine.Runs ? std::clamp(TargetRpm, 0.0, Engine.MaxRpm * 1.15) : 0.0;
-			Boost += (Engine.TargetBoost(Rpm, Input.Throttle) - Boost) * std::min(1.0, H / tuning::TurboLagS);
+			Boost += (Engine.TargetBoost(Rpm, Input.Throttle) - Boost) * std::min(1.0, H / Engine.LagS);
 
 			double EngineTorque = 0.0;
 			if (Engine.Runs && Connected)
@@ -243,6 +310,7 @@ namespace offroad
 					EngineTorque -= (1.0 - Input.Throttle) * Engine.Friction(Rpm);
 				}
 			}
+			EngineTorqueSum += EngineTorque;
 			EnginePowerSum += std::max(0.0, EngineTorque) * Rpm * RadPerRpm;
 
 			// Pneus : une brosse elastique collee au sol, qui glisse au-dela de l'adherence.
@@ -252,7 +320,7 @@ namespace offroad
 			{
 				WheelState& State = Wheels[W];
 				WheelStep& Cur = Now[W];
-				Inertia[W] = tuning::WheelInertia;
+				Inertia[W] = Heavy[W];
 				Torque[W] = EngineTorque * Share[W] * Eff[W];
 				if (Cur.LoadN <= 0.0)
 				{
@@ -318,16 +386,24 @@ namespace offroad
 			};
 			if (Input.LockFront && Front) { Tie(0, 1); }
 			if (Input.LockRear && Rear) { Tie(2, 3); }
+			// Un autobloquant freine l'ecart entre les deux roues d'un pont, sans jamais le supprimer.
+			for (int A = 0; A < WheelCount; A += 2)
+			{
+				const double Part_ = 0.5 * (A == 0 ? FrontLimit : RearLimit) * (Wheels[A].Omega - Wheels[A + 1].Omega);
+				Wheels[A].Omega -= Part_;
+				Wheels[A + 1].Omega += Part_;
+			}
 			// Freins : ils arretent la roue, mais ne la font jamais repartir a l'envers.
 			std::array<double, WheelCount> BrakeLeft;
 			for (int W = 0; W < WheelCount; ++W)
 			{
-				BrakeLeft[W] = H * (Input.Brake * tuning::BrakeTorqueNm + (Input.Handbrake && W >= 2 ? tuning::HandbrakeTorqueNm : 0.0)) / Inertia[W];
+				BrakeLeft[W] = H * BrakeNm[W] * (Input.Brake + (Input.Handbrake && W >= 2 ? tuning::HandbrakeShare : 0.0)) / Inertia[W];
 			}
 			const auto Slow = [&](int W)
 			{
 				double& Omega = Wheels[W].Omega;
 				const double Used = std::min(std::abs(Omega), BrakeLeft[W]);
+				BrakeJ[W] += Used * Inertia[W] * (std::abs(Omega) - 0.5 * Used);
 				Omega -= std::copysign(Used, Omega);
 				BrakeLeft[W] -= Used;
 			};
@@ -338,8 +414,8 @@ namespace offroad
 				if (Input.Handbrake) { Slow(2); Slow(3); }
 				const double Gap = 0.25 * (Wheels[0].Omega + Wheels[1].Omega - Wheels[2].Omega - Wheels[3].Omega);
 				// Un arbre abime ne transmet qu'une partie de l'effort.
-				const double FrontGain = Gap < 0.0 ? FrontEff / tuning::DrivelineEfficiency : 1.0;
-				const double RearGain = Gap > 0.0 ? RearEff / tuning::DrivelineEfficiency : 1.0;
+				const double FrontGain = Gap < 0.0 ? FrontEff / BoxEff : 1.0;
+				const double RearGain = Gap > 0.0 ? RearEff / BoxEff : 1.0;
 				Wheels[0].Omega -= Gap * FrontGain;
 				Wheels[1].Omega -= Gap * FrontGain;
 				Wheels[2].Omega += Gap * RearGain;
@@ -353,6 +429,8 @@ namespace offroad
 		if (Engine.Runs && Connected)
 		{
 			Motor.WearFromPressure(Engine.CylinderPressureBar(Rpm, Boost) * Input.Throttle, Dt);
+			const double Most = Part(Slot::Gearbox)->Spec->MaxTorqueNm, Given = EngineTorqueSum / SubSteps;
+			if (Most > 0.0 && Given > Most) { SetCondition(Slot::Gearbox, ConditionOf(Slot::Gearbox) - (Given / Most - 1.0) * tuning::GearboxWearPerS * Dt); }
 		}
 
 		// 3. Bilan par roue.
@@ -360,6 +438,10 @@ namespace offroad
 		{
 			const double V = Contacts[W].ForwardSpeed;
 			Out[W].UpN = Now[W].LoadN;
+			WheelState& State = Wheels[W];
+			State.BrakeC += (BrakeJ[W] - Dt * (tuning::BrakeCoolW + tuning::BrakeCoolAirW * std::abs(AirSpeed)) * (State.BrakeC - tuning::AmbientC)) / tuning::BrakeHeatJ;
+			if (const auto& Brake = Part(BrakeSlot(W)); Brake && BrakeJ[W] > 50.0 * Dt && State.BrakeC > Brake->Spec->FadeC + 60.0) { SetCondition(BrakeSlot(W), Brake->Condition - tuning::BrakeWearPerS * Dt); }
+			if (Contacts[W].Grounded && Contacts[W].Ground && Now[W].LoadN > 0.0) { WearChain(W, Dt, V, Wheels[W].Omega * Now[W].Radius - V, *Contacts[W].Ground); }
 			if (Contacts[W].Grounded && Contacts[W].Ground)
 			{
 				Wheels[W].SinkM = std::max(Wheels[W].SinkM, std::min(Wheels[W].SinkM + Now[W].Dug, Contacts[W].Ground->MaxSinkM));

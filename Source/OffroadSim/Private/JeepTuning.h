@@ -8,7 +8,7 @@
 namespace offroad::tuning
 {
 	// Chassis
-	constexpr double BodyMassKg = 905.0;
+	constexpr double BodyMassKg = 869.0;             // sans les freins, 9 kg par roue
 	// Hauteur du poids de la caisse. Plus haut, la jeep se couche dans les virages (partie d'essai « tonneaux ») :
 	// a 0,75 m, 2 retournements sur 42 et 25 degres de devers en moyenne ; a 0,55 m, aucun et 21 degres.
 	constexpr double BodyUpM = 0.55;
@@ -24,21 +24,32 @@ namespace offroad::tuning
 	// Moteur et transmission
 	constexpr double IdleRpm = 750.0;
 	constexpr double BasePressureBar = 10.3;     // pression moyenne d'un cylindre bien rempli
-	constexpr double FillBestRpm = 2200.0;
-	constexpr double FillSpreadRpm = 4200.0;
 	constexpr double BoostGain = 0.75;           // l'air comprime chauffe, on n'en garde qu'une partie
-	constexpr double TurboLagS = 0.5;
 	constexpr double PistonWearPerBar = 0.0004;  // par seconde et par bar de trop
-	constexpr double GearRatios[] = { 4.0, 2.35, 1.45, 1.0 };
-	constexpr double ReverseRatio = 4.0;
-	constexpr double LowRangeRatio = 2.7;
+	constexpr double GearboxWearPerS = 0.004;    // par seconde, quand le moteur donne le double de ce qu'elle supporte
 	constexpr double FinalRatio = 4.1;
 	constexpr double DrivelineEfficiency = 0.88;
 
 	// Roues
-	constexpr double WheelInertia = 1.6;
-	constexpr double BrakeTorqueNm = 1700.0;
-	constexpr double HandbrakeTorqueNm = 1500.0;
+	constexpr double WheelInertia = 1.6;         // roue d'origine
+	constexpr double WheelMassKg = 26.0, WheelRadiusM = 0.37;
+	constexpr double HandbrakeShare = 1500.0 / 1700.0;   // du couple des freins arriere
+
+	// Freins : ils chauffent en freinant, et refroidissent avec l'air.
+	constexpr double BrakeHeatJ = 4200.0;        // J/K
+	constexpr double BrakeCoolW = 9.0, BrakeCoolAirW = 1.3;   // W/K, puis par m/s
+	constexpr double BrakeFadeSpanC = 250.0;     // de la force entiere a ce qu'il en reste
+	constexpr double BrakeFadeLeft = 0.35;
+	constexpr double BrakeWearPerS = 0.0015;     // brulant, et en freinant
+
+	// Chaines
+	constexpr double ChainRadiusM = 0.010;
+	constexpr double ChainRollingHard = 0.022, ChainRollingSoft = 0.008;
+	constexpr double ChainDig = 1.6;             // elle gratte : en patinant, la roue creuse plus vite
+	constexpr double ChainSafeMs = 50.0 / 3.6;   // au-dela, elle fouette et s'use partout
+	constexpr double ChainFastWear = 0.0035;     // par seconde, 36 km/h trop vite
+	constexpr double ChainHardWearPerM = 1.0 / 40000.0;
+	constexpr double ChainSlipWearPerM = 1.0 / 2500.0;
 	constexpr double TyreStiffnessPerN = 45.0;   // raideur au sol, par newton de charge
 	constexpr double TyreDampingPerN = 1.2;
 	constexpr double TyreRelaxationM = 0.35;
@@ -79,5 +90,9 @@ namespace offroad::tuning
 	inline double FilterHealth(double C) { return Fade(C, 0.40); }
 	inline double RadiatorHealth(double C) { return Fade(C, 0.10); }
 	inline double DamperHealth(double C) { return Fade(C, 0.15); }
+	inline double TyreHealth(double C) { return Fade(C, 0.55); }
+	inline double BrakeHealth(double C) { return C <= 0.0 ? 0.0 : Fade(C, 0.35); }
+	inline double ChainHealth(double C) { return C <= 0.0 ? 0.0 : Fade(C, 0.45); }
+	inline double GearHealth(double C) { return C <= 0.0 ? 0.0 : Fade(C, 0.70); }
 	inline double SpringSag(double C) { return 0.07 * (1.0 - Fade(C, 0.0)); }
 }

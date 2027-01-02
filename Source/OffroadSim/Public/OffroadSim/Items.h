@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -41,8 +42,15 @@ namespace offroad
 		RearAxle,
 		Spring,
 		Damper,
-		Wheel
+		Wheel,
+		Brake,
+		Chain
 	};
+
+	// Les sols que distinguent les pneus et les chaines. La terre va de seche a boueuse, le rocher de sec a mouille.
+	enum class Footing : std::uint8_t { Rock, WetRock, Gravel, Earth, Mud, Sand, Snow, Wood, Count };
+	constexpr int FootingCount = static_cast<int>(Footing::Count);
+	OFFROADSIM_API const char* FootingName(Footing Where);
 
 	// Fiche d'un type d'objet. Les valeurs de reglage inutiles a un type restent a zero.
 	struct ItemSpec
@@ -54,6 +62,11 @@ namespace offroad
 		// Place prise dans une grille (sac, coffre, boite a gants), en cases.
 		int GridW = 1;
 		int GridH = 1;
+
+		// Qualite de fabrication : 0 d'origine, 1 renforcee, 2 sport. L'etat de l'exemplaire, lui, est dans Item.
+		int Grade = 0;
+		// Resistance aux chocs et aux frottements, par rapport a l'origine.
+		double Toughness = 1.0;
 
 		// Dimensions reelles, utilisees pour l'arrimage sur le toit.
 		double LengthCm = 10.0;
@@ -71,7 +84,8 @@ namespace offroad
 		// Roue
 		double RadiusM = 0.0;
 		double WidthM = 0.0;
-		double Grip = 1.0;
+		// Roue : adherence sur chaque sol, par rapport au pneu d'origine. Chaine : la meme chose, une fois montee.
+		std::array<double, FootingCount> Tread = { 1, 1, 1, 1, 1, 1, 1, 1 };
 
 		// Bloc moteur
 		int Cylinders = 0;
@@ -80,7 +94,10 @@ namespace offroad
 		double Inertia = 0.0;
 		// Bloc et pistons : diametre du cylindre en mm. Il doit correspondre.
 		int Bore = 0;
-		// Culasse : identifiant du bloc sur lequel elle se monte. Vide = universel.
+		int Banks = 1;               // 1 : en ligne, 2 : en V
+		double BestRpm = 0.0;        // regime ou les cylindres se remplissent le mieux
+		double SpreadRpm = 0.0;      // plus il est grand, plus le moteur est a l'aise loin de ce regime
+		// Bloc : sa famille. Culasse : la famille de blocs sur laquelle elle se monte.
 		std::string Fits;
 		// Pistons
 		double Quality = 1.0;         // rendement par rapport a l'origine
@@ -90,6 +107,18 @@ namespace offroad
 		// Turbo
 		double BoostBar = 0.0;
 		double SpoolLps = 0.0;        // debit necessaire pour souffler a fond
+		double LagS = 0.5;            // temps de reponse
+		// Boite de vitesses
+		std::vector<double> Ratios;
+		double ReverseRatio = 0.0;
+		double MaxTorqueNm = 0.0;     // au-dela, la boite s'abime
+		// Boite de transfert
+		double LowRatio = 0.0;
+		// Pont : part de l'ecart entre les deux roues qu'un glissement limite retire, par milliseconde
+		double SlipLimit = 0.0;
+		// Frein
+		double BrakeNm = 0.0;         // couple le plus fort, par roue
+		double FadeC = 0.0;           // au-dela de cette temperature, il perd sa force
 		// Radiateur
 		double Cooling = 1.0;
 	};
@@ -104,6 +133,12 @@ namespace offroad
 
 		bool IsValid() const { return Spec != nullptr; }
 	};
+
+	// Usé, Bon ou Très bon : l'etat de l'exemplaire et la qualite de la piece, en un mot.
+	OFFROADSIM_API const char* QualityLabel(const Item& Object);
+	OFFROADSIM_API const char* QualityLabel(const ItemSpec& Spec, double Condition);
+	// Ce que la piece change, en clair : deux ou trois lignes courtes. Vide pour un objet sans reglage.
+	OFFROADSIM_API std::vector<std::string> StatLines(const ItemSpec& Spec);
 
 	// Catalogue de depart : la jeep et ce qu'on peut trouver autour.
 	OFFROADSIM_API const std::vector<ItemSpec>& Catalogue();

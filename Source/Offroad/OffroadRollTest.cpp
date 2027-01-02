@@ -22,6 +22,13 @@ namespace
 		static const TArray<FTry> All = []
 		{
 			TArray<FTry> Made;
+			// -OffroadRollNear=2700 : le coup de volant autour d'un seul endroit, metre par metre. Dit si un tonneau tient au hasard du depart.
+			double Near = 0.0;
+			if (FParse::Value(FCommandLine::Get(), TEXT("OffroadRollNear="), Near))
+			{
+				for (int32 I = -12; I <= 12; ++I) { Made.Add({ false, Near + I, 8.3, EMove::Swerve }); }
+				return Made;
+			}
 			for (const double S : { 250.0, 480.0, 700.0, 950.0, 1200.0, 1500.0, 1800.0, 2100.0, 2400.0, 2700.0 })
 			{
 				Made.Add({ false, S, 8.3, EMove::Hold });
@@ -83,7 +90,7 @@ bool AOffroadAutoTest::RunRolls(float DeltaSeconds)
 		Sub = 2;
 		return false;
 	}
-	const double Time = StepTime - Noted, Side = Point % 2 ? -1.0 : 1.0;
+	const double Time = StepTime - Noted, Side = Point % 2 && Tries().Num() != 25 ? -1.0 : 1.0;
 	Jeep->AutoThrottle = FMath::Clamp(0.4 + 0.4 * (T.SpeedMs - Jeep->SpeedMs()), 0.0, 1.0);
 	Jeep->AutoSteer = Time < 0.35 ? 0.0 : T.Move == EMove::Hold ? Side : Time < 1.35 ? Side : -Side;
 	const double Roll = FMath::Abs(static_cast<double>(FRotator::NormalizeAxis(Jeep->GetActorRotation().Roll)));

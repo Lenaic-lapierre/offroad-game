@@ -19,7 +19,9 @@
 #include "OffroadPanel.h"
 #include "OffroadSave.h"
 #include "OffroadSession.h"
+#include "OffroadPartShapes.h"
 #include "OffroadShapes.h"
+#include "OffroadShowroom.h"
 #include "OffroadSoundscape.h"
 #include "OffroadTerrain.h"
 
@@ -144,8 +146,12 @@ void AOffroadHUD::DrawDriving(const AOffroadJeepPawn& Jeep)
 	const double Deep = Jeep.GetWaterM();
 	FString Below = Sink > 0.015 ? FString::Printf(TEXT("%s, roues enfoncées de %.0f cm"), *Ground, Sink * 100.0) : Ground;
 	if (Deep > 0.05) { Below = FString::Printf(TEXT("Eau : %.0f cm"), Deep * 100.0); }
+	double Fade = 1.0, Hottest = 0.0;
+	for (int32 W = 0; W < WheelCount; ++W) { Fade = FMath::Min(Fade, Sim.BrakeFade(W)); Hottest = FMath::Max(Hottest, Sim.BrakeTempC(W)); }
+	const bool bHotBrakes = Fade < 0.9;
+	if (bHotBrakes) { Below = FString::Printf(TEXT("Freins trop chauds : %.0f °C, il reste %.0f %% de leur force"), Hottest, Fade * 100.0); }
 	if (Sim.IsDrowned()) { Below = TEXT("Moteur noyé, sors la prise d'air de l'eau"); }
-	Text(Below, X + 14, Y + 138, Sim.IsDrowned() || Deep > 0.65 || Sink > 0.18 ? Bad : (Deep > 0.4 || Sink > 0.08 ? Warm : Dim), 12);
+	Text(Below, X + 14, Y + 138, Sim.IsDrowned() || bHotBrakes || Deep > 0.65 || Sink > 0.18 ? Bad : (Deep > 0.4 || Sink > 0.08 ? Warm : Dim), 12);
 
 	DrawHandle(Jeep);
 	Text(TEXT("Regarde la poignée pour descendre   [C] caméra   [Espace] frein à main, avec [S] il reste serré   [J] redresser la jeep   [O] réglages"), MiddleX(), Canvas->ClipY - 34, Dim, 12, true);
@@ -194,6 +200,7 @@ void AOffroadHUD::DrawOnFoot(AOffroadCharacter& Player)
 {
 	const double CX = Canvas->ClipX * 0.5, CY = Canvas->ClipY * 0.5;
 	Panel(CX - 2, CY - 2, 4, 4, Ink);
+	if (Player.IsPainting()) { DrawPaint(Player); return; }
 	if (!Player.IsFlying()) { DrawWorkshop(Player); }
 
 	TArray<FString> Hints;
@@ -208,6 +215,7 @@ void AOffroadHUD::DrawOnFoot(AOffroadCharacter& Player)
 		const Item& Aimed = Player.GetAimedItem()->GetItem();
 		const ItemSpec& Spec = *Aimed.Spec;
 		const bool bHoist = Player.NeedsHoist(Aimed);
+		if (OffroadPartShapes::Draws(Spec)) { DrawCard(Spec, Aimed.Condition, false); }
 		if (bHoist && Spec.MassKg > Player.LiftLimitKg()) { Hints.Add(FString::Printf(TEXT("%s, %.0f kg : il faut le palan portable, devant le garage"), *ToF(Spec.Name), Spec.MassKg)); }
 		else { Hints.Add(FString::Printf(TEXT("[E] %s : %s (%.0f kg)"), bHoist ? TEXT("charger au palan dans le coffre") : TEXT("ramasser"), *ToF(Spec.Name), Spec.MassKg)); }
 		break;
@@ -238,6 +246,15 @@ void AOffroadHUD::DrawOnFoot(AOffroadCharacter& Player)
 			if (Around.bIsValid) { Frame(Around.Min.X - 3, Around.Min.Y - 3, Around.GetSize().X + 6, Around.GetSize().Y + 6, Warm); }
 		}
 		break;
+	case ETouch::Show:
+	{
+		const AOffroadShowroom::FExhibit& One = AOffroadShowroom::Get(GetWorld())->GetExhibits()[Touch.Uid];
+		DrawCard(*One.Spec, One.Condition, One.bEngine);
+		if (One.bEngine) { Hints.Add(TEXT("[E] poser ce moteur complet sur l'établi du garage")); }
+		else if (!Hands) { Hints.Add(FString::Printf(TEXT("[E] prendre : %s (%.0f kg)"), *ToF(One.Spec->Name), One.Spec->MassKg)); }
+		else if (Hands->Spec == One.Spec) { Hints.Add(TEXT("[E] remettre à sa place")); }
+		break;
+	}
 	case ETouch::Hood: if (!AOffroadCharacter::InSeat(GetWorld(), AOffroadCharacter::DriverSeat)) { Hints.Add(Player.Jeep->IsHoodOpen() ? TEXT("[E] fermer le capot") : TEXT("[E] ouvrir le capot")); } break;
 	case ETouch::Trunk: Hints.Add(TEXT("[E] ouvrir le coffre")); break;
 	case ETouch::Flag: Hints.Add(TEXT("[E] enregistrer la partie")); break;
@@ -263,6 +280,37 @@ void AOffroadHUD::DrawOnFoot(AOffroadCharacter& Player)
 	Text(FString(bDark ? TEXT("[F] lampe   ") : TEXT("")) + TEXT("[I] inventaire   [Maj] courir   [O] réglages, jouer à deux"), MiddleX(), Canvas->ClipY - 34, Dim, 12, true);
 }
 
+void AOffroadHUD::DrawCard(const ItemSpec& Spec, double Condition, bool bEngine)
+{
+	FString Name = ToF(Spec.Name);
+	TArray<FString> Lines;
+	double Kg = Spec.MassKg;
+	if (bEngine)
+	{
+		// Un moteur complet se calcule : pas a chaque image.
+		static const ItemSpec* Last = nullptr;
+		static double LastCondition = -1.0;
+		static EngineBuild Motor;
+		if (Last != &Spec || LastCondition != Condition) { Last = &Spec; LastCondition = Condition; Motor = AOffroadShowroom::MakeEngine(Spec, Condition); }
+		const EnginePeak Peak = Motor.Peak();
+		Name.ReplaceInline(TEXT("Bloc"), TEXT("Moteur"));
+		Kg = Motor.MassKg();
+		Lines.Add(FString::Printf(TEXT("%.0f ch à %.0f tr/min"), Peak.PowerHp, Peak.PowerRpm));
+		Lines.Add(FString::Printf(TEXT("%.0f Nm à %.0f tr/min"), Peak.TorqueNm, Peak.TorqueRpm));
+		Lines.Add(Motor.Part(EngineSlot::Turbo) ? TEXT("Complet, avec turbo") : TEXT("Complet, sans turbo"));
+	}
+	else { for (const std::string& One : StatLines(Spec)) { Lines.Add(ToF(One)); } }
+	const FString Quality = ToF(QualityLabel(Spec, Condition));
+	const FLinearColor Shade = Condition < 0.40 ? Bad : Condition < 0.70 ? Warm : Spec.Grade == 2 ? Good : Ink;
+	const double W = 380, H = 66 + 20.0 * Lines.Num(), X = FMath::Min(Canvas->ClipX * 0.5 + 60.0, Canvas->ClipX - W - 10.0), Y = Canvas->ClipY * 0.5 - H - 20.0;
+	Panel(X, Y, W, H, Back);
+	Frame(X, Y, W, H, Shade);
+	Text(Name, X + 12, Y + 8, Ink, 15);
+	Text(FString::Printf(TEXT("%s, %.0f %%   %.0f kg"), *Quality, Condition * 100.0, Kg), X + 12, Y + 32, Shade, 13);
+	double Next = Y + 54;
+	for (const FString& One : Lines) { Text(One, X + 12, Next, Ink, 12); Next += 20; }
+}
+
 void AOffroadHUD::DrawWorkshop(AOffroadCharacter& Player)
 {
 	const TArray<FWorkPoint> Points = Player.VisibleWorkPoints();
@@ -285,7 +333,7 @@ void AOffroadHUD::DrawWorkshop(AOffroadCharacter& Player)
 		Panel(X, Y, W, H, Back);
 		Frame(X, Y, W, H, StateColor(Report));
 		Text(ToF(Report.Name), X + 12, Y + 8, Ink, 16);
-		if (!Player.InWorkshop() && !Report.Missing)
+		if (!Player.InWorkshop() && !Report.Missing && Report.Where < Slot::ChainFL)
 		{
 			// Sans atelier, pas de diagnostic precis.
 			Text(TEXT("État à vérifier à l'atelier"), X + 12, Y + 32, Dim, 13);
@@ -304,14 +352,42 @@ void AOffroadHUD::DrawWorkshop(AOffroadCharacter& Player)
 	FScopeLock Lock(&Player.Jeep->SimLock);
 	const EngineBuild& Motor = Player.Jeep->Sim.Motor;
 	const EnginePeak Peak = Motor.Peak();
-	Panel(28, 28, 400, 134, Back);
+	Panel(28, 28, 400, 154, Back);
 	Text(TEXT("ATELIER"), 42, 36, Warm, 14);
 	Text(Motor.HasBlock() ? FString::Printf(TEXT("%s : %.0f ch, %.0f Nm, %.0f kg"), *ToF(Motor.Block()->Spec->Name), Peak.PowerHp, Peak.TorqueNm, Motor.MassKg())
 		: FString(TEXT("Pas de moteur dans la jeep")), 42, 60, Ink, 13);
 	Text(Player.Jeep->GetLiftCm() > 1.0 ? TEXT("[U] redescendre la jeep") : TEXT("[U] lever la jeep sur le pont"), 42, 84, Dim, 12);
-	double Next = 104;
+	Text(TEXT("[P] peindre la carrosserie"), 42, 104, Dim, 12);
+	double Next = 124;
 	if (!Action.IsEmpty()) { Text(Action, 42, Next, Before.IsEmpty() ? Good : Dim, 12); Next += 20; }
 	if (!Before.IsEmpty()) { Text(Before, 42, Next, Warm, 12); }
+}
+
+void AOffroadHUD::DrawPaint(const AOffroadCharacter& Player)
+{
+	const TArray<FJeepPaint::FTint>& Tints = FJeepPaint::Tints();
+	const FJeepPaint::FCoat& Brush = Player.GetBrush();
+	const auto Named = [&Tints](const FJeepPaint::FCoat& Coat) { return FString::Printf(TEXT("%s, %s"), Tints[Coat.Tint].Name, Coat.bMatte ? TEXT("mat") : TEXT("brillant")); };
+	constexpr double Side = 32.0, Step = 37.0;
+	Panel(28, 28, 428, 140, Back);
+	Text(TEXT("PEINTURE"), 42, 36, Warm, 14);
+	for (int32 I = 0; I < Tints.Num(); ++I)
+	{
+		FLinearColor Color = Tints[I].Color;
+		Color.A = 1.0f;
+		Panel(42 + Step * I, 62, Side, Side, Color);
+		Frame(42 + Step * I, 62, Side, Side, I == Brush.Tint ? Ink : Line);
+		if (I == Brush.Tint) { Frame(40 + Step * I, 60, Side + 4, Side + 4, Ink); }
+	}
+	Text(Named(Brush), 42, 102, Ink, 13);
+	Text(FString::Printf(TEXT("[Molette] teinte   [B] %s"), Brush.bMatte ? TEXT("rendre brillant") : TEXT("rendre mat")), 42, 124, Dim, 12);
+	Text(TEXT("[E] peindre la pièce visée   [T] toute la voiture   [P] ranger"), 42, 146, Dim, 12);
+
+	const int32 Aimed = Player.AimedPanel();
+	const double Y = Canvas->ClipY * 0.74;
+	if (Aimed < 0) { Text(TEXT("Regarde une pièce de la carrosserie"), MiddleX(), Y, Dim, 14, true); return; }
+	Text(FString::Printf(TEXT("[E] peindre : %s"), FJeepPaint::PanelName(Aimed)), MiddleX(), Y, Ink, 14, true);
+	Text(FString::Printf(TEXT("maintenant : %s"), *Named(Player.Jeep->GetBodywork()->GetPaint().Of[Aimed])), MiddleX(), Y + 24, Dim, 12, true);
 }
 
 // --- Inventaire -------------------------------------------------------------

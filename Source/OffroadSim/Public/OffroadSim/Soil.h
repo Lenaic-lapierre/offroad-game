@@ -7,9 +7,13 @@
 namespace offroad
 {
 	// Un sol = quelques parametres. Sol dur : BearingModulus = 0, la roue ne s'enfonce pas.
+	enum class GroundKind : std::uint8_t { Earth, Gravel, Rock, Sand, Wood, Snow };
+
 	struct Soil
 	{
 		std::string Name;
+		GroundKind Kind = GroundKind::Earth;
+		double Wet = 0.2;             // 0 sec, 1 gorge d'eau
 		double TanPhi = 0.9;          // frottement interne (ou adherence d'un sol dur)
 		double CohesionPa = 0.0;      // "colle" du sol
 		double BearingModulus = 0.0;  // k de Bekker : p = k * z^n
@@ -27,14 +31,15 @@ namespace offroad
 		double PrintM = 0.0;          // trace visible sur un sol trop dur pour s'enfoncer
 	};
 
-	enum class GroundKind : std::uint8_t { Earth, Gravel, Rock, Sand, Wood, Snow };
-
 	// Le meme sol change avec l'eau. Humidite : 0 = sec, 1 = gorge d'eau.
 	// La terre va ainsi de la croute dure a la boue presque liquide.
 	// L'eau du moment, de 0 a 1 : dans le sol, et celle qui stagne dans les creux.
 	struct Wetness { double Water = 0.0, Pools = 0.0; };
 
 	OFFROADSIM_API Soil MakeSoil(GroundKind Kind, double Moisture);
+
+	// Ce que vaut un pneu, ou une chaine, sur ce sol. 1 = le pneu d'origine.
+	OFFROADSIM_API double TreadOn(const ItemSpec& Spec, const Soil& Ground);
 
 	OFFROADSIM_API Soil MakeRock();
 	OFFROADSIM_API Soil MakeGravel();

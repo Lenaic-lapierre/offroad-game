@@ -3,6 +3,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "OffroadPartShapes.h"
 #include "OffroadShapes.h"
 #include "OffroadStyle.h"
 
@@ -96,10 +97,12 @@ void AOffroadGarage::BeginPlay()
 	Chain->RegisterComponent();
 	OffroadShapes::SetColor(Chain, FLinearColor(0.30f, 0.30f, 0.31f));
 
-	StandEngine = OffroadShapes::Add(this, GetRootComponent(), OffroadShapes::EShape::Cube, FVector(150, 330, 108), FVector(70, 50, 52), Timber);
-	StandEngine->SetVisibility(false);
-	NewEngine = OffroadShapes::Add(this, GetRootComponent(), OffroadShapes::EShape::Cube, FVector(150, 330, 108), FVector(70, 50, 66), Timber);
-	NewEngine->SetVisibility(false);
+	for (TObjectPtr<USceneComponent>* Root : { &StandEngine, &NewEngine })
+	{
+		*Root = NewObject<USceneComponent>(this);
+		(*Root)->SetupAttachment(GetRootComponent());
+		(*Root)->RegisterComponent();
+	}
 
 	// Deux lampes au plafond, et une au sol pour travailler sous la jeep.
 	for (const FVector& At : { FVector(-150, 0, 385), FVector(250, 0, 385), FVector(-40, 0, 25) })
@@ -121,7 +124,12 @@ void AOffroadGarage::StartExchange(const FVector& JeepEngine, double NewLengthCm
 	bExchange = true;
 	ExchangeLeg = 1;
 	NewLength = NewLengthCm;
-	NewEngine->SetRelativeScale3D(FVector(NewLength, 50, 66) / 100.0);
+	// Celui qu'on voyait sur l'etabli part dans la jeep. Tick redessine l'etabli.
+	for (UStaticMeshComponent* Old : NewParts) { Old->DestroyComponent(); }
+	NewParts = MoveTemp(StandParts);
+	StandParts.Reset();
+	for (UStaticMeshComponent* Part : NewParts) { Part->AttachToComponent(NewEngine, FAttachmentTransformRules::KeepRelativeTransform); }
+	StandLook = 0;
 }
 
 void AOffroadGarage::StartHoist(const FVector& JeepEngine, bool bToStand, bool bInFromTrunk)
@@ -178,11 +186,20 @@ void AOffroadGarage::Tick(float DeltaSeconds)
 		Arm->SetRelativeLocation(Place);
 	}
 
-	const FVector Rest = StandLocation() + FVector(0, 0, 13);
+	const FVector Rest = StandEngineAt();
 	FVector Engine = Rest;
 	if (Stand.HasBlock())
 	{
-		StandEngine->SetRelativeScale3D(FVector(Stand.Block()->Spec->LengthCm, 50, Stand.Part(offroad::EngineSlot::Head) ? 66 : 45) / 100.0);
+		// Vide, on garde le dernier moteur : la chaine l'emporte peut-etre.
+		const uint32 Look = OffroadPartShapes::EngineLook(Stand);
+		if (Look != StandLook)
+		{
+			StandLook = Look;
+			StandLength = OffroadPartShapes::EngineLength(*Stand.Block()->Spec);
+			for (UStaticMeshComponent* Old : StandParts) { Old->DestroyComponent(); }
+			StandParts.Reset();
+			OffroadPartShapes::AddEngine(this, StandEngine, Stand, StandParts);
+		}
 	}
 	const auto Ease = [](double A, double B, double X) { const double S = FMath::Clamp((X - A) / (B - A), 0.0, 1.0); return S * S * (3.0 - 2.0 * S); };
 	if (HoistTime >= 0.0)
@@ -200,7 +217,7 @@ void AOffroadGarage::Tick(float DeltaSeconds)
 		if (ExchangeLeg > 0)
 		{
 			// Les deux moteurs tiennent cote a cote sur l'etabli, le temps de l'echange.
-			const FVector OldSeat = Rest + FVector(75.0 - 0.5 * StandEngine->GetRelativeScale3D().X * 100.0, 0, 0), NewSeat = Rest - FVector(75.0 - 0.5 * NewLength, 0, 0);
+			const FVector OldSeat = Rest + FVector(75.0 - 0.5 * StandLength, 0, 0), NewSeat = Rest - FVector(75.0 - 0.5 * NewLength, 0, 0);
 			const bool bFirst = ExchangeLeg == 1;
 			Engine = bFirst ? Carry(OldSeat, Raw) : FMath::Lerp(OldSeat, Rest, Ease(0.6, 1.0, Raw));
 			const FVector New = bFirst ? FMath::Lerp(Rest, NewSeat, Ease(0.0, 0.15, Raw)) : Carry(NewSeat, 1.0 - Raw);
@@ -208,7 +225,7 @@ void AOffroadGarage::Tick(float DeltaSeconds)
 			Moving = bFirst ? Engine : New;
 		}
 		else { Moving = Engine = Carry(Rest, bHoistToStand ? Raw : 1.0 - Raw); }
-		DrawChain(Moving + FVector(0, 0, 34));
+		DrawChain(Moving + FVector(0, 0, 26));
 		if (HoistTime >= HoistSeconds)
 		{
 			HoistTime = ExchangeLeg == 1 ? 0.0 : -1.0;
@@ -219,9 +236,9 @@ void AOffroadGarage::Tick(float DeltaSeconds)
 	{
 		DrawChain(GetActorLocation() + FVector(110, 0, 300));
 	}
-	NewEngine->SetVisibility(ExchangeLeg > 0);
+	NewEngine->SetVisibility(ExchangeLeg > 0, true);
 	StandEngine->SetWorldLocation(Engine);
-	StandEngine->SetVisibility(Stand.HasBlock() || HoistTime >= 0.0);
+	StandEngine->SetVisibility(Stand.HasBlock() || HoistTime >= 0.0, true);
 }
 
 bool AOffroadGarage::Contains(const FVector& Location) const

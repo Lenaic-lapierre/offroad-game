@@ -5,6 +5,7 @@ public class Offroad : ModuleRules
 	public Offroad(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		bUseUnity = false;   // sinon des fichiers reunis au hasard se genent : deux noms identiques et rien ne compile
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{

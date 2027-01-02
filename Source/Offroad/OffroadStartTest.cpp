@@ -93,7 +93,7 @@ bool AOffroadAutoTest::RunStart()
 			for (int32 I = 0; I < SlotCount; ++I)
 			{
 				const Slot Where = static_cast<Slot>(I);
-				if (Where == Slot::Engine) { continue; }
+				if (Where == Slot::Engine || Where >= Slot::ChainFL) { continue; }
 				if (!Jeep->Sim.Part(Where)) { ++Missing; continue; }
 				const double C = Jeep->Sim.Part(Where)->Condition;
 				Bad += C < 0.75 || C > 0.95 ? 1 : 0;

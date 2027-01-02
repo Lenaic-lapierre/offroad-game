@@ -40,6 +40,7 @@ public:
 	{
 		struct FThing { uint32 Uid = 0; FString What; FVector At = FVector::ZeroVector; double Condition = 1.0; };
 		TArray<FThing> Things;   // au sol, puis sur moi
+		TArray<uint8> Paint;     // la couleur de chaque piece de la jeep
 		uint64 Layout = 0, Ground = 0;
 		int32 Tiles = 0, Held = 0;
 		double DepthM = 0.0, Water = 0.0, Pools = 0.0, JeepYaw = 0.0, Hour = 0.0;

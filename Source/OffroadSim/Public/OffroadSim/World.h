@@ -49,7 +49,14 @@ namespace offroad
 	namespace yard
 	{
 		constexpr double MinX = -8.0, MaxX = 30.0, HalfY = 9.0;
-		OFFROADSIM_API double Outside(double X, double Y);   // distance au bord, 0 dedans. Immense sur le terrain d'essai
+		OFFROADSIM_API double Outside(double X, double Y);   // distance au bord, 0 dedans, place des pieces comprise. Immense sur le terrain d'essai
+	}
+
+	// La place des pieces : contre la cour, au meme niveau. Elle est aplanie ici, la carte preparee ne la connait pas.
+	namespace show
+	{
+		constexpr double MinX = -2.0, MaxX = 30.0, MinY = -22.0, MaxY = -yard::HalfY, BankM = 18.0;
+		OFFROADSIM_API double Outside(double X, double Y);
 	}
 
 	// Un point de piste ou de riviere. Z : hauteur de la piste, ou surface de l'eau.
@@ -163,7 +170,7 @@ namespace offroad
 		std::uint32_t Checksum() const { return Sum; }
 		// Le petit relief et les sentiers sont calcules, pas lus dans le fichier. A deux, il faut aussi les memes :
 		// augmenter ce numero des que leur forme change. Les parties enregistrees, elles, restent valables.
-		static constexpr std::uint32_t ReliefVersion = 8;
+		static constexpr std::uint32_t ReliefVersion = 9;
 		std::uint32_t SharedSum() const { return Sum ^ (ReliefVersion * 0x9E3779B1u) ^ (PathSum * 0x85EBCA6Bu); }
 
 		// --- Lecture

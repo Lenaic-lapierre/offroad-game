@@ -5,6 +5,7 @@
 cd "$(dirname "$0")/.." || exit 1
 copy="Saved/CopieEssai"
 mkdir -p "$copy/Content"
+mkdir -p "$copy/Tools"; cp -p Tools/moteur.sh "$copy/Tools/"
 rm -rf "$copy/Source" "$copy/Config" "$copy/Tests"
 # -p garde les dates : seuls les fichiers modifies sont recompiles.
 cp -rp Source Config Tests Offroad.uproject "$copy/"

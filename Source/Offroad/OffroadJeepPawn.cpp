@@ -12,6 +12,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "Misc/ScopeLock.h"
 #include "Offroad.h"
+#include "OffroadBodywork.h"
 #include "OffroadCharacter.h"
 #include "OffroadItemActor.h"
 #include "OffroadShapes.h"
@@ -21,6 +22,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "OffroadComfort.h"
 #include "OffroadLamps.h"
+#include "OffroadPartShapes.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 #if PLATFORM_WINDOWS
@@ -31,8 +33,6 @@ using namespace offroad;
 
 namespace
 {
-	const FLinearColor Paint(0.10f, 0.17f, 0.12f);
-	const FLinearColor Dark(0.03f, 0.03f, 0.03f);
 	const FLinearColor Metal(0.22f, 0.22f, 0.23f);
 
 	FVector WheelMount(int32 Index)
@@ -129,80 +129,27 @@ void AOffroadJeepPawn::BuildBody()
 	{
 		return OffroadShapes::Add(this, Chassis, EShape::Cube, Center, Size, Color);
 	};
-	Cube(FVector(-10, 0, -4), FVector(320, 132, 34), Paint);            // caisse
-	for (const double Side : { -1.0, 1.0 }) { Cube(FVector(104, Side * 54, 24), FVector(118, 4, 28), Paint); }
 	HoodPivot = NewObject<USceneComponent>(this);
 	HoodPivot->SetupAttachment(Chassis);
 	HoodPivot->SetRelativeLocation(FVector(46, 0, 39));
 	HoodPivot->RegisterComponent();
-	OffroadShapes::Add(this, HoodPivot, EShape::Cube, FVector(59, 0, 0), FVector(118, 114, 4), Paint);   // capot
-	EngineMesh = Cube(FVector(105, 0, 8), FVector(62, 44, 46), FLinearColor(0.16f, 0.17f, 0.19f));
+	EngineRoot = NewObject<USceneComponent>(this);
+	EngineRoot->SetupAttachment(Chassis);
+	EngineRoot->RegisterComponent();
+	PartMeshes.SetNum(SlotCount);
 	JackMesh = Cube(FVector::ZeroVector, FVector(18, 14, 40), FLinearColor(0.55f, 0.05f, 0.03f));
 	JackMesh->SetVisibility(false);
-	Cube(FVector(164, 0, 22), FVector(4, 104, 34), Dark);               // calandre
-	Cube(FVector(38, 0, 30), FVector(12, 128, 26), Dark);               // tableau de bord
-	Cube(FVector(172, 0, -10), FVector(12, 150, 14), Metal);            // pare-chocs
-	Cube(FVector(-174, 0, -10), FVector(12, 150, 14), Metal);
-	for (const double Side : { -1.0, 1.0 })
-	{
-		Cube(FVector(120, Side * 70, 22), FVector(96, 26, 6), Paint);   // ailes
-		Cube(FVector(-120, Side * 70, 26), FVector(100, 26, 6), Paint);
-		Cube(FVector(-14, Side * 68, 24), FVector(92, 5, 30), Paint);   // portieres basses
-		Cube(FVector(44, Side * 66, 74), FVector(5, 5, 66), Dark);      // montants
-		Cube(FVector(-90, Side * 66, 66), FVector(5, 5, 82), Dark);
-		Cube(FVector(-20, Side * 62.5, 113), FVector(150, 5, 5), Metal);// barres de toit
-		Cube(FVector(-28, Side * 34, 26), FVector(42, 44, 12), Dark);   // sieges
-		Cube(FVector(-50, Side * 34, 52), FVector(10, 44, 50), Dark);
-		Cube(FVector(-138, Side * 64, 28), FVector(72, 5, 32), Paint);  // coffre
-	}
-	// Poignee du conducteur : la regarder pour descendre.
-	for (const double Side : { -1.0, 1.0 }) { Cube(FVector(14, Side * 63, 36), FVector(15, 3, 4), FLinearColor(0.70f, 0.68f, 0.60f)); }
+	Bodywork = NewObject<UOffroadBodywork>(this);
+	Bodywork->SetupAttachment(Chassis);
+	Bodywork->RegisterComponent();
+	Bodywork->Build(HoodPivot, Lamps);
 	// Volant : il tourne avec les roues, le passager voit ce que fait le conducteur.
 	SteeringWheel = NewObject<USceneComponent>(this);
 	SteeringWheel->SetupAttachment(Chassis);
 	SteeringWheel->SetRelativeLocationAndRotation(FVector(20, -34, 50), FRotator(-62, 0, 0));
 	SteeringWheel->RegisterComponent();
-	for (int32 I = 0; I < 12; ++I)
-	{
-		const double Angle = 30.0 * I;
-		OffroadShapes::Add(this, SteeringWheel, EShape::Cube, FRotator(0, Angle, 0).RotateVector(FVector(17, 0, 0)), FVector(2.4, 9.4, 2.4), Dark, FRotator(0, Angle, 0));
-	}
-	OffroadShapes::Add(this, SteeringWheel, EShape::Cube, FVector::ZeroVector, FVector(3, 34, 1.6), Metal);
-	OffroadShapes::Add(this, SteeringWheel, EShape::Cube, FVector(-8, 0, 0), FVector(17, 3, 1.6), Metal);
-	Cube(FVector(44, 0, 106), FVector(5, 134, 5), Dark);
-	Cube(FVector(-22, 0, 108), FVector(140, 136, 3), Paint);            // toit
-	Cube(FVector(-173, 0, 28), FVector(4, 132, 32), Paint);             // hayon
-	if (!OffroadStyle::IsPhoto())
-	{
-		const FLinearColor Lamp(0.85f, 0.80f, 0.62f), Red(0.45f, 0.015f, 0.01f), Glass(0.05f, 0.07f, 0.08f);
-		for (const double Side : { -1.0, 1.0 })
-		{
-			// Phares ronds, feux, clignotants, retroviseurs, passages de roue.
-			OffroadStyle::Dress(OffroadShapes::Add(this, Chassis, EShape::Cylinder, FVector(166, Side * 41, 24), FVector(24, 24, 7), Metal, FRotator(90, 0, 0)), EStuff::Metal, Metal);
-			UStaticMeshComponent* Head = OffroadShapes::Add(this, Chassis, EShape::Cylinder, FVector(168, Side * 41, 24), FVector(19, 19, 6), Lamp, FRotator(90, 0, 0));
-			OffroadStyle::Dress(Head, EStuff::Glass, Lamp);
-			Head->SetCastShadow(false);
-			Lamps->AddLens(Head, UOffroadLamps::ELens::Head);
-			Lamps->AddLens(Cube(FVector(-176, Side * 58, 28), FVector(4, 11, 16), Red), UOffroadLamps::ELens::Tail);
-			Lamps->AddLens(Cube(FVector(-176, Side * 47, 31), FVector(4, 8, 9), FLinearColor(0.75f, 0.74f, 0.70f)), UOffroadLamps::ELens::Reverse);
-			Cube(FVector(167, Side * 62, 30), FVector(5, 9, 8), FLinearColor(0.75f, 0.25f, 0.01f));
-			Cube(FVector(50, Side * 78, 62), FVector(5, 20, 14), Dark);
-			for (const double Axle : { 120.0, -120.0 }) { for (const double End : { -1.0, 1.0 }) { OffroadShapes::Add(this, Chassis, EShape::Cube, FVector(Axle + End * 52.0, Side * 70, 13), FVector(26, 26, 5), Paint, FRotator(-End * 42.0, 0, 0)); } }
-		}
-		// Les fentes de la calandre, le treillis du pare-brise, la roue de secours, les nervures du capot.
-		for (int32 I = 0; I < 7; ++I) { Cube(FVector(166.5, -22.0 + 7.4 * I, 23), FVector(3, 3.6, 26), Paint); }
-		Cube(FVector(44, 0, 42), FVector(6, 134, 6), Dark);
-		OffroadStyle::Dress(OffroadShapes::Add(this, Chassis, EShape::Cylinder, FVector(-186, 0, 40), FVector(70, 70, 19), Dark, FRotator(90, 0, 0)), EStuff::Rubber, FLinearColor(0.022f, 0.022f, 0.024f));
-		OffroadStyle::Dress(OffroadShapes::Add(this, Chassis, EShape::Cylinder, FVector(-188, 0, 40), FVector(36, 36, 20), Metal, FRotator(90, 0, 0)), EStuff::Metal, Metal);
-		for (const double Side : { -1.0, 1.0 }) { OffroadShapes::Add(this, HoodPivot, EShape::Cube, FVector(60, Side * 30, 3), FVector(100, 7, 3), Paint); }
-		// Une galerie avec deux caisses.
-		for (int32 I = 0; I < 6; ++I) { Cube(FVector(-85.0 + 26.0 * I, 0, 118), FVector(4, 122, 4), Dark); }
-	}
+	Bodywork->AddSteeringWheel(SteeringWheel);
 
-	RearShaftMesh = OffroadShapes::Add(this, Chassis, EShape::Cylinder, FVector(-60, 0, -36), FVector(9, 9, 112),
-		FLinearColor(0.75f, 0.28f, 0.04f), FRotator(90, 0, 0));
-	FrontShaftMesh = OffroadShapes::Add(this, Chassis, EShape::Cylinder, FVector(60, 0, -36), FVector(8, 8, 112),
-		Metal, FRotator(90, 0, 0));
 	// Le silencieux et le tuyau, qui sort sous le pare-chocs arriere.
 	PipeMeshes.Add(OffroadShapes::Add(this, Chassis, EShape::Cylinder, FVector(-52, 36, -28), FVector(17, 17, 50), FLinearColor(0.16f, 0.10f, 0.07f), FRotator(90, 0, 0)));
 	PipeMeshes.Add(OffroadShapes::Add(this, Chassis, EShape::Cylinder, FVector(-130, 40, -26), FVector(6.5, 6.5, 108), FLinearColor(0.16f, 0.10f, 0.07f), FRotator(90, 0, 0)));
@@ -217,22 +164,105 @@ void AOffroadJeepPawn::BuildBody()
 		Spinner->RegisterComponent();
 		WheelPivots.Add(Pivot);
 		WheelSpinners.Add(Spinner);
-		OffroadStyle::Dress(OffroadShapes::Add(this, Spinner, EShape::Cylinder, FVector::ZeroVector, FVector(74, 74, 20), Dark, FRotator(0, 0, 90)), EStuff::Rubber, FLinearColor(0.022f, 0.022f, 0.024f));
-		OffroadStyle::Dress(OffroadShapes::Add(this, Spinner, EShape::Cylinder, FVector::ZeroVector, FVector(38, 38, 21), Metal, FRotator(0, 0, 90)), EStuff::Metal, Metal);
-		// Les crampons.
-		for (int32 Lug = 0; Lug < 22 && !OffroadStyle::IsPhoto(); ++Lug)
-		{
-			const FRotator Turn(360.0 / 22.0 * Lug, 0, 0);
-			for (const double Side : { -1.0, 1.0 }) { OffroadStyle::Dress(OffroadShapes::Add(this, Spinner, EShape::Cube, Turn.RotateVector(FVector(0, Side * 5.6, 37.0)), FVector(6.5, 9.5, 3.4), Dark, Turn), EStuff::Rubber, FLinearColor(0.022f, 0.022f, 0.024f)); }
-		}
-		// Rayons visibles, pour voir la roue tourner.
-		OffroadShapes::Add(this, Spinner, EShape::Cube, FVector::ZeroVector, FVector(60, 21.5, 7), Metal);
-		OffroadShapes::Add(this, Spinner, EShape::Cube, FVector::ZeroVector, FVector(7, 21.5, 60), Metal);
 	}
+	RefreshParts();
+}
+
+// Redessine seulement ce qui a change : une piece montee, demontee, ou qui s'use.
+void AOffroadJeepPawn::RefreshParts()
+{
+	using namespace OffroadPartShapes;
+	std::array<std::optional<Item>, SlotCount> Now;
+	EngineBuild Motor;
+	{
+		FScopeLock Lock(&SimLock);
+		for (int32 I = 1; I < SlotCount; ++I) { Now[I] = Sim.Part(static_cast<Slot>(I)); }
+		for (int32 W = 0; W < WheelCount; ++W) { if (!Sim.IsChained(W)) { Now[static_cast<int32>(ChainSlot(W))].reset(); } }
+		Motor = Sim.Motor;
+	}
+	const uint32 Look = OffroadPartShapes::EngineLook(Motor);
+	if (Look != EngineLook)
+	{
+		EngineLook = Look;
+		for (UStaticMeshComponent* Old : EngineParts) { Old->DestroyComponent(); }
+		EngineParts.Reset();
+		OffroadPartShapes::AddEngine(this, EngineRoot, Motor, EngineParts);
+		// Un long moteur recule : ses poulies restent derriere le radiateur.
+		const double Long = Motor.HasBlock() ? EngineLength(*Motor.Block()->Spec) : 54.0;
+		EngineRoot->SetRelativeLocation(FVector(FMath::Min(104.0, 133.0 - 0.5 * Long), 0, 9));
+		const bool bPipe = Motor.Part(EngineSlot::Exhaust).has_value();
+		const int32 Grade = bPipe ? Motor.Part(EngineSlot::Exhaust)->Spec->Grade : 0;
+		for (UStaticMeshComponent* Mesh : PipeMeshes)
+		{
+			Mesh->SetVisibility(bPipe);
+			OffroadShapes::SetColor(Mesh, Grade == 0 ? FLinearColor(0.16f, 0.10f, 0.07f) : Grade == 1 ? FLinearColor(0.45f, 0.45f, 0.46f) : FLinearColor(0.36f, 0.32f, 0.34f));
+		}
+	}
+	for (int32 I = 1; I < SlotCount; ++I)
+	{
+		const Slot Where = static_cast<Slot>(I);
+		const int32 Wheel = WheelOf(Where);
+		const std::optional<Item>& Part = Now[I];
+		const ItemSpec* Tyre = Wheel >= 0 && Now[static_cast<int32>(WheelSlot(Wheel))] ? Now[static_cast<int32>(WheelSlot(Wheel))]->Spec : nullptr;
+		const bool bWheel = Part && Part->Spec->Kind == ItemKind::Wheel, bChain = Part && Part->Spec->Kind == ItemKind::Chain;
+		const uint32 Form = !Part ? 0 : HashCombine(GetTypeHash(Part->Spec), (bWheel && Part->Condition < 0.70 ? 2u : 1u) + (bChain ? GetTypeHash(Tyre) : 0u)) | 1u;
+		TObjectPtr<UStaticMeshComponent>& Mesh = PartMeshes[I];
+		if (Form != PartForms[I])
+		{
+			PartForms[I] = Form;
+			if (Mesh) { Mesh->DestroyComponent(); Mesh = nullptr; }
+			if (!Part) { continue; }
+			const bool bLeft = Wheel >= 0 && Wheel % 2 == 0;
+			USceneComponent* Parent = Chassis;
+			FTransform Place;
+			if (Where == Slot::Radiator) { Place = FTransform(FVector(150, 0, 5)); }
+			else if (Where == Slot::Gearbox) { Place = FTransform(FVector(38, 0, -17)); }
+			else if (Where == Slot::TransferCase) { Place = FTransform(FVector(-4, 0, -25)); }
+			else if (bWheel) { Parent = WheelSpinners[Wheel]; }
+			else if (bChain) { Parent = WheelSpinners[Wheel]; Place = FTransform(FQuat::Identity, FVector::ZeroVector, Tyre ? ChainScale(*Tyre) : FVector::OneVector); }
+			else if (Part->Spec->Kind == ItemKind::Brake) { Parent = WheelPivots[Wheel]; Place = FTransform(FVector(0, bLeft ? 3.5 : -3.5, 0)); }
+			Mesh = OffroadPartShapes::Add(this, Parent, *Part->Spec, Part->Condition, EPose::Mounted, Place, bLeft);
+		}
+		else if (Mesh) { SetWear(Mesh, Part->Condition); }
+	}
+}
+
+// Ponts, arbres, ressorts et amortisseurs suivent les roues. A appeler sous SimLock.
+void AOffroadJeepPawn::PoseParts()
+{
+	double Down[2], Lean[2];
 	for (int32 Axle = 0; Axle < 2; ++Axle)
 	{
-		Axles.Add(OffroadShapes::Add(this, Chassis, EShape::Cylinder, FVector(Axle == 0 ? 120 : -120, 0, -42),
-			FVector(10, 10, 135), Metal, FRotator(0, 0, 90)));
+		const double L = Wheels[Axle * 2].StrutM * 100.0, R = Wheels[Axle * 2 + 1].StrutM * 100.0, X = Axle == 0 ? 120.0 : -120.0;
+		Down[Axle] = -0.5 * (L + R);
+		Lean[Axle] = FMath::Atan2(R - L, 145.0);
+		if (UStaticMeshComponent* Mesh = PartMesh(Axle == 0 ? Slot::FrontAxle : Slot::RearAxle)) { Mesh->SetRelativeLocationAndRotation(FVector(X, 0, Down[Axle]), FRotator(0, 0, FMath::RadiansToDegrees(Lean[Axle]))); }
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const int32 W = Axle * 2 + Side;
+			const double Y = Side == 0 ? -47.0 : 47.0, Seat = Down[Axle] - Y * FMath::Tan(Lean[Axle]);
+			if (UStaticMeshComponent* Mesh = PartMesh(SpringSlot(W)))
+			{
+				const double Free = FMath::Max(20.0, Sim.Part(SpringSlot(W)) ? 36.0 + 100.0 * Sim.Part(SpringSlot(W))->Spec->LiftM : 36.0);
+				Mesh->SetRelativeLocation(FVector(X, Y, Seat + 4.5));
+				Mesh->SetRelativeScale3D(FVector(1, 1, FMath::Clamp((-14.0 - Seat - 4.5) / Free, 0.25, 1.3)));
+			}
+			if (UStaticMeshComponent* Mesh = PartMesh(DamperSlot(W)))
+			{
+				Mesh->SetRelativeLocation(FVector(X + (Axle == 0 ? -11.0 : 11.0), Y * 0.93, Seat - 1.0));
+				Mesh->SetRelativeScale3D(FVector(1, 1, FMath::Clamp((-4.0 - Seat) / 48.0, 0.4, 1.3)));
+			}
+		}
+	}
+	for (const bool bFront : { true, false })
+	{
+		UStaticMeshComponent* Mesh = PartMesh(bFront ? Slot::FrontShaft : Slot::RearShaft);
+		const std::optional<Item>& Shaft = Sim.Part(bFront ? Slot::FrontShaft : Slot::RearShaft);
+		if (!Mesh || !Shaft) { continue; }
+		const FVector A(bFront ? 9.0 : -17.0, bFront ? -10.0 : 4.0, bFront ? -28.0 : -22.0), B(bFront ? 97.0 : -97.0, bFront ? -10.0 : 0.0, Down[bFront ? 0 : 1]);
+		const FVector Way = bFront ? B - A : A - B;
+		Mesh->SetRelativeLocationAndRotation((A + B) * 0.5, Way.Rotation());
+		Mesh->SetRelativeScale3D(FVector(Way.Size() / Shaft->Spec->LengthCm, 1, 1));
 	}
 }
 
@@ -288,17 +318,23 @@ void AOffroadJeepPawn::RefreshLoadVisuals()
 	LoadMeshes.Reset();
 
 	FScopeLock Lock(&SimLock);
-	RearShaftMesh->SetVisibility(Sim.Part(Slot::RearShaft).has_value());
-	FrontShaftMesh->SetVisibility(Sim.Part(Slot::FrontShaft).has_value());
-	for (UStaticMeshComponent* Mesh : PipeMeshes) { Mesh->SetVisibility(Sim.Motor.Part(EngineSlot::Exhaust).has_value()); }
-	for (int32 Index = 0; Index < WheelCount; ++Index)
+	// Une vraie piece, couchee dans la place qu'elle occupe. Tourne d'un quart de tour si elle y tient mieux.
+	const auto Draw = [this](const Item& Object, const FVector& Bottom, double RoomX, double RoomY, double MostZ)
 	{
-		WheelSpinners[Index]->SetVisibility(Sim.Part(WheelSlot(Index)).has_value(), true);
-	}
-
+		const OffroadPartShapes::FShape& Shape = OffroadPartShapes::Of(*Object.Spec, Object.Condition, OffroadPartShapes::EPose::Loose);
+		const bool bTurn = (Shape.Size.X > Shape.Size.Y) != (RoomX > RoomY);
+		const double X = bTurn ? Shape.Size.Y : Shape.Size.X, Y = bTurn ? Shape.Size.X : Shape.Size.Y;
+		const double Scale = FMath::Min(1.0, FMath::Min3(RoomX / X, RoomY / Y, MostZ / Shape.Size.Z));
+		LoadMeshes.Add(OffroadPartShapes::Add(this, Chassis, *Object.Spec, Object.Condition, OffroadPartShapes::EPose::Loose, Shape.Rest * FTransform(FRotator(0, bTurn ? 90 : 0, 0), Bottom, FVector(Scale))));
+	};
 	for (const Grid::Entry& E : Sim.Trunk.Entries())
 	{
 		const double Deep = 70.0 / Sim.Trunk.Height(), Wide = 110.0 / Sim.Trunk.Width();
+		if (OffroadPartShapes::Draws(*E.Object.Spec))
+		{
+			Draw(E.Object, FVector(-104.0 - Deep * (E.Y + 0.5 * E.Height()), Wide * (E.X + 0.5 * E.Width()) - 55.0, 14.0), 1.15 * Deep * E.Height(), 1.15 * Wide * E.Width(), 62.0);
+			continue;
+		}
 		const double Tall = FMath::Clamp(OffroadShapes::SizeOf(*E.Object.Spec).Z, 6.0, 40.0);
 		LoadMeshes.Add(OffroadShapes::Add(this, Chassis, OffroadShapes::EShape::Cube,
 			FVector(-104.0 - Deep * (E.Y + 0.5 * E.Height()), Wide * (E.X + 0.5 * E.Width()) - 55.0, 14.0 + 0.5 * Tall),
@@ -307,6 +343,16 @@ void AOffroadJeepPawn::RefreshLoadVisuals()
 	for (const FRoofLoad& Load : RoofLoads())
 	{
 		const FVector Size = Load.Half * 2.0;
+		if (OffroadPartShapes::Draws(*Load.Spec))
+		{
+			double Condition = 1.0;
+			for (const RoofRack::Entry& E : Sim.Roof.Entries()) { if (E.Object.Uid == Load.Uid) { Condition = E.Object.Condition; } }
+			Item Object;
+			Object.Spec = Load.Spec;
+			Object.Condition = Condition;
+			Draw(Object, Load.Center - FVector(0, 0, Load.Half.Z), 1.3 * Size.X, 1.3 * Size.Y, 90.0);
+			continue;
+		}
 		const bool bRound = Load.Spec->Id != "planche";
 		LoadMeshes.Add(OffroadShapes::Add(this, Chassis, bRound ? OffroadShapes::EShape::Cylinder : OffroadShapes::EShape::Cube, Load.Center,
 			bRound ? FVector(Size.X, Size.Z, Size.Y) : Size, OffroadShapes::ColorOf(*Load.Spec),
@@ -541,6 +587,7 @@ void AOffroadJeepPawn::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	// 2. Calculer et appliquer les forces des roues.
 	const double Forward = FVector::DotProduct(Velocity, Rotation.GetForwardVector()) * 0.01;
 	const std::array<WheelForce, WheelCount> Forces = Sim.Step(DeltaTime, Input, Contacts, Forward);
+	TellWear(DeltaTime);
 	for (int32 I = 0; I < WheelCount; ++I)
 	{
 		FWheelView& View = Wheels[I];
@@ -708,6 +755,38 @@ void AOffroadJeepPawn::AsyncPhysicsTickActor(float DeltaTime, float SimTime)
 	Body->AddTorque(Torque);
 }
 
+// Ce que le conducteur doit savoir, une fois, quand cela arrive. Dans le fil de la physique, sous SimLock.
+void AOffroadJeepPawn::TellWear(double DeltaTime)
+{
+	HotPause -= DeltaTime;
+	LinkPause -= DeltaTime;
+	bool bHot = false;
+	double Rattle = 0.0;
+	for (int32 W = 0; W < WheelCount; ++W)
+	{
+		const bool bChained = Sim.IsChained(W);
+		if (bWasChained[W] && !bChained && Sim.Part(ChainSlot(W)))
+		{
+			PushMessage(FString::Printf(TEXT("%s cassée : ralentis sur sol dur"), *OffroadShapes::ToF(SlotName(ChainSlot(W)))));
+			Emit(Hit::Chain, 0.9);
+		}
+		bWasChained[W] = bChained;
+		bHot |= Sim.BrakeFade(W) < 0.85;
+		if (bChained && Wheels[W].bGrounded && !Wheels[W].bSoft) { Rattle = FMath::Max(Rattle, FMath::Abs(Sim.WheelSpin(W)) * 0.37); }
+	}
+	// Les maillons claquent sur le sol dur.
+	if (Rattle > 0.8 && LinkPause <= 0.0)
+	{
+		LinkPause = FMath::Clamp(1.6 / Rattle, 0.28, 1.2);
+		Emit(Hit::Chain, FMath::Clamp(0.05 + 0.012 * Rattle, 0.05, 0.22));
+	}
+	if (bHot && HotPause <= 0.0)
+	{
+		HotPause = 25.0;
+		PushMessage(TEXT("Freins trop chauds, ils perdent leur force : rétrograde et laisse-les refroidir"));
+	}
+}
+
 // --- Conduite et affichage --------------------------------------------------
 
 void AOffroadJeepPawn::SetRider(APlayerController* Who, uint8 Seat)
@@ -818,7 +897,7 @@ void AOffroadJeepPawn::ReadDriver(float DeltaSeconds)
 		else if (Input.Gear >= 1 && GearPause <= 0.0)
 		{
 			const double Geared = Sim.RpmInGear(Input, Input.Gear);
-			if (Geared > 3500.0 && Input.Gear < 4) { ++Input.Gear; GearPause = 0.8; }
+			if (Geared > 3500.0 && Input.Gear < Sim.GearCount()) { ++Input.Gear; GearPause = 0.8; }
 			else if (Geared < 1500.0 && Input.Gear > 1) { --Input.Gear; GearPause = 0.5; }
 		}
 		if (Input.Gear < 0) { Swap(Gas, Back); }
@@ -872,6 +951,9 @@ void AOffroadJeepPawn::Tick(float DeltaSeconds)
 	BendGrass();
 	HoodAngle = FMath::FInterpTo(HoodAngle, bHoodOpen ? 62.0 : 0.0, DeltaSeconds, 4.0);
 	HoodPivot->SetRelativeRotation(FRotator(HoodAngle, 0, 0));
+	Bodywork->Animate(DeltaSeconds);
+	RefreshParts();
+	EngineRoot->SetVisibility(!bEngineHidden, true);
 
 	FScopeLock Lock(&SimLock);
 	for (int32 I = 0; I < WheelCount; ++I)
@@ -880,14 +962,7 @@ void AOffroadJeepPawn::Tick(float DeltaSeconds)
 		WheelPivots[I]->SetRelativeRotation(FRotator(0, I < 2 ? SteerDeg : 0.0, 0));
 		WheelSpinners[I]->AddLocalRotation(FRotator(FMath::Fmod(-FMath::RadiansToDegrees(Wheels[I].Spin) * DeltaSeconds, 360.0), 0, 0));
 	}
-	EngineMesh->SetVisibility(Sim.Motor.HasBlock() && !bEngineHidden);
-	if (Sim.Motor.HasBlock()) { EngineMesh->SetRelativeScale3D(FVector(Sim.Motor.Block()->Spec->LengthCm, 44, 46) / 100.0); }
-	for (int32 Axle = 0; Axle < 2; ++Axle)
-	{
-		const double L = Wheels[Axle * 2].StrutM * 100.0, R = Wheels[Axle * 2 + 1].StrutM * 100.0;
-		Axles[Axle]->SetRelativeLocation(FVector(Axle == 0 ? 120 : -120, 0, -0.5 * (L + R)));
-		Axles[Axle]->SetRelativeRotation(FRotator(0, 0, 90.0 + FMath::RadiansToDegrees(FMath::Atan2(R - L, 145.0))));
-	}
+	PoseParts();
 	SteeringWheel->SetRelativeRotation((FQuat(FRotator(-62, 0, 0)) * FQuat(FVector::UpVector, FMath::DegreesToRadians(SteerDeg * 7.0))).Rotator());
 	MoveHead(DeltaSeconds);
 }
@@ -1218,16 +1293,21 @@ bool AOffroadJeepPawn::ReadState(const Bytes& In)
 {
 	constexpr size_t Own = 8 * (1 + WheelCount);
 	if (In.size() < Own) { return false; }
-	bool bChanged = false;
+	bool bChanged = false, bTrunk = false;
 	{
 		FScopeLock Lock(&SimLock);
 		const uint64 Before = StateIO::Layout(Sim);
+		const auto Inside = [this] { TArray<uint32> Uids; for (const Grid::Entry& E : Sim.Trunk.Entries()) { Uids.Add(E.Object.Uid); } Uids.Sort(); return Uids; };
+		const TArray<uint32> Loaded = Inside();
 		if (!StateIO::Read(Sim, Bytes(In.begin() + Own, In.end()))) { return false; }
 		ByteReader R(In.data(), Own);
 		Leak = R.F64();
 		for (double& Along : Rolled) { Along = R.F64(); }
 		bChanged = StateIO::Layout(Sim) != Before;
+		bTrunk = Inside() != Loaded;
 	}
+	// Un ami s'est servi dans le coffre : on voit la porte arriere s'ouvrir.
+	if (bTrunk) { Bodywork->OpenTailgate(); }
 	// Une piece ou un objet a bouge : le poids et l'aspect changent.
 	if (bChanged) { OnLoadChanged(); }
 	return true;
@@ -1452,8 +1532,9 @@ bool AOffroadJeepPawn::CanChangeHand() const
 	return Hold == EHold::None && !(Driver && Driver->IsLocallyControlled());
 }
 
-void AOffroadJeepPawn::PlayDoor()
+void AOffroadJeepPawn::PlayDoor(uint8 Seat)
 {
+	Bodywork->OpenDoor(Seat);
 	// Chaque jeu voit la portiere s'ouvrir : ce bruit n'a pas besoin de voyager.
 	Hear(Hit::DoorOpen, 0.7);
 	Later.Add({ 0.55, { Hit::Door, 0.9 }, false });
@@ -1559,7 +1640,9 @@ void AOffroadJeepPawn::BendGrass()
 	}
 }
 
-FVector AOffroadJeepPawn::WheelLow(int32 Index) const { return WheelPivots[Index]->GetComponentLocation() - GetActorUpVector() * 34.0; }
+FVector AOffroadJeepPawn::WheelLow(int32 Index) const { FScopeLock Lock(&SimLock); return WheelPivots[Index]->GetComponentLocation() - GetActorUpVector() * (Sim.WheelRadius(Index) * 100.0 - 3.0); }
+
+FVector AOffroadJeepPawn::WheelTop(int32 Index) const { return WheelPivots[Index]->GetComponentLocation() + GetActorUpVector() * 30.0 + GetActorRightVector() * (Index % 2 == 0 ? -12.0 : 12.0); }
 
 EngineSmoke AOffroadJeepPawn::ReadSmoke() const
 {
@@ -1578,7 +1661,7 @@ void AOffroadJeepPawn::ShiftUp()
 		if (Speed < -1.5) { PushMessage(TEXT("Arrête-toi pour passer la première")); return; }
 		Input.Gear = 1;
 	}
-	else if (Input.Gear < 4) { ++Input.Gear; }
+	else if (Input.Gear < Sim.GearCount()) { ++Input.Gear; }
 	else { return; }
 	GearPause = 0.2;
 }
@@ -1610,7 +1693,7 @@ bool AOffroadJeepPawn::IsLugging() const
 bool AOffroadJeepPawn::IsOverRevving() const
 {
 	FScopeLock Lock(&SimLock);
-	return Input.Gear != 4 && Sim.EngineRpm() > Sim.Motor.BuildMap().MaxRpm * 0.88;
+	return Input.Gear < Sim.GearCount() && Sim.EngineRpm() > Sim.Motor.BuildMap().MaxRpm * 0.88;
 }
 
 FKey AOffroadJeepPawn::ShiftDownKey()

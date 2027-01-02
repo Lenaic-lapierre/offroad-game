@@ -6,7 +6,8 @@
 param([int]$Width = 940, [int]$Height = 640)
 
 $root = Split-Path $PSScriptRoot -Parent
-$engine = (Get-ItemProperty 'HKCU:\SOFTWARE\Epic Games\Unreal Engine\Builds').'5.8'
+$engine = (Get-ItemProperty 'HKCU:\SOFTWARE\Epic Games\Unreal Engine\Builds' -ErrorAction SilentlyContinue).'5.8'
+if (-not $engine) { $engine = (Get-ItemProperty 'HKLM:\SOFTWARE\EpicGames\Unreal Engine\5.8').InstalledDirectory }
 $editor = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor.exe'
 $common = "`"$root\Offroad.uproject`" -game -windowed -ResX=$Width -ResY=$Height -WinY=60 -MULTIHOME=127.0.0.1"
 Start-Process $editor "$common -WinX=5 -OffroadOuvrir -log=deux-fenetres-1.log"

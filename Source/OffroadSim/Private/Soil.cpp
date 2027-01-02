@@ -100,7 +100,25 @@ namespace offroad
 			G.TanPhi = 0.90 - 0.30 * Wet;   // du bois brut : la gomme et les crampons mordent dedans
 			break;
 		}
+		G.Kind = Kind;
+		G.Wet = Wet;
 		return G;
+	}
+
+	double TreadOn(const ItemSpec& Spec, const Soil& Ground)
+	{
+		const auto At = [&Spec](Footing F) { return Spec.Tread[static_cast<size_t>(F)]; };
+		const auto Mix = [](double A, double B, double T) { return A + (B - A) * std::clamp(T, 0.0, 1.0); };
+		switch (Ground.Kind)
+		{
+		case GroundKind::Rock: return Mix(At(Footing::Rock), At(Footing::WetRock), Ground.Wet / 0.6);
+		case GroundKind::Gravel: return At(Footing::Gravel);
+		case GroundKind::Earth: return Mix(At(Footing::Earth), At(Footing::Mud), (Ground.Wet - 0.40) / 0.28);
+		case GroundKind::Sand: return At(Footing::Sand);
+		case GroundKind::Snow: return At(Footing::Snow);
+		case GroundKind::Wood: return At(Footing::Wood);
+		}
+		return 1.0;
 	}
 
 	Soil MakeRock() { return MakeSoil(GroundKind::Rock, 0.0); }

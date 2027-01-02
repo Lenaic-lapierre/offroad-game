@@ -8,7 +8,7 @@ copy="Saved/CopieEssai"
 mkdir -p "$copy/Content" Content/Materials
 least=8; [ $# -gt 0 ] && { export OFFROAD_MATERIALS="$*"; least=$#; }
 log="$(cygpath -w "$root/$copy/Saved/materiaux.log")"
-"/d/epicgame/unreal_engine/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$(cygpath -w "$root/$copy")\\Offroad.uproject" \
+"$(sh Tools/moteur.sh)/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$(cygpath -w "$root/$copy")\\Offroad.uproject" \
 	-run=pythonscript "-script=$(cygpath -m "$root")/Tools/make_materials.py" -EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities \
 	-unattended -nosplash -nullrhi "-abslog=$log" > /dev/null 2>&1
 grep -aE "MATERIAU OK|Image neutre|LogPython: Error|Fatal" "$copy/Saved/materiaux.log" | sed 's/^\[[^]]*\]\[[^]]*\]//'

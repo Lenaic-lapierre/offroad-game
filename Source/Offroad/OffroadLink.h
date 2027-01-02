@@ -61,7 +61,7 @@ public:
 	TArray<FString>* Trace = nullptr;
 
 private:
-	enum class EMessage : uint8 { Hello, Journal, Asked, All, State, Weather, WantHand, Hand, Resend, Rain, Noise, Place, Things, Deed, Done, Bag, NoiseAt, Clock };
+	enum class EMessage : uint8 { Hello, Journal, Asked, All, State, Weather, WantHand, Hand, Resend, Rain, Noise, Place, Things, Deed, Done, Bag, NoiseAt, Clock, Paint };
 	struct FPeer
 	{
 		TWeakObjectPtr<AOffroadPlayerController> Wire;
@@ -97,6 +97,8 @@ private:
 	// Sans Only : a tous, et seulement si quelque chose a change.
 	void SendThings(FPeer* Only = nullptr);
 	void SendBag();
+	// La couleur des pieces de la jeep. Sans Only : a tous, et seulement si elle a change.
+	void SendPaint(FPeer* Only = nullptr);
 	void ShareChanges();
 	void HandleDeed(const FDeed& Deed);
 	void Reply(const FDone& Done);
@@ -130,6 +132,7 @@ private:
 	uint64 SeenThings = 0, SeenBag = 0;
 	bool bEcho = false;
 	uint64 SeenLayout = 0;
+	TArray<uint8> SeenPaint;
 	double SendTimer = 0.0, StateTimer = 0.0, WeatherTimer = 0.0, CompareTimer = 0.0;
 	bool bAwaitsGround = false;
 	uint64 SentBefore = 0;               // aux joueurs deja partis

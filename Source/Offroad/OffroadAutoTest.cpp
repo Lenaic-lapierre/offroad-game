@@ -75,6 +75,9 @@ void AOffroadAutoTest::Begin(AOffroadCharacter* InPlayer, AOffroadJeepPawn* InJe
 	else if (Part == TEXT("nuit")) { Step = LastStep = 35; }
 	else if (Part == TEXT("brume")) { Step = LastStep = 36; }
 	else if (Part == TEXT("torrents")) { Step = LastStep = 37; }
+	else if (Part == TEXT("voiture")) { Step = LastStep = 38; }
+	else if (Part == TEXT("peinture")) { Step = LastStep = 39; }
+	else if (Part == TEXT("pieces")) { Step = LastStep = 40; }
 	else if (Part == TEXT("portraits")) { Step = LastStep = 34; }
 	else if (Part == TEXT("partie") || Part == TEXT("reprise") || Part == TEXT("ancienne")) { Step = LastStep = 24; }
 	else if (Part == TEXT("virage")) { Step = LastStep = 11; }
@@ -1612,6 +1615,9 @@ bool AOffroadAutoTest::RunStep(float DeltaSeconds)
 	case 35: return RunNight();
 	case 36: return RunMist();
 	case 37: return RunStreams();
+	case 38: return RunBodywork(DeltaSeconds);
+	case 39: return RunPaint();
+	case 40: return RunParts();
 	case 34: return RunPortraits();
 
 	case 99:

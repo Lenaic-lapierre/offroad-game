@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "OffroadSim/Inventory.h"
 #include "OffroadSim/Jeep.h"
+#include "OffroadBodywork.h"
 #include "OffroadShare.h"
 #include "OffroadCharacter.generated.h"
 
@@ -74,6 +75,8 @@ public:
 	// Actions, aussi utilisees par l'essai automatique.
 	bool PickUpItem(AOffroadItemActor* Target);
 	void DropHands();
+	// Sur la place des pieces : prend un exemplaire de celle-la, pose un moteur complet sur l'etabli, ou remet en place ce qu'on tient.
+	void TakeShown(int32 Index);
 	// Mains pleines : attache l'objet. Mains vides : prend celui-la, et rien si Uid est nul.
 	void UseRoof(uint32 Uid = 0);
 	void TurnHood();
@@ -89,15 +92,22 @@ public:
 	void UseLift();
 	void UseJack();
 
+	// --- Peindre la jeep, a l'atelier : P ouvre le nuancier, la molette choisit, E peint la piece visee, T toute la voiture.
+	bool IsPainting() const;
+	void TogglePaint();
+	int32 AimedPanel() const;                      // la piece peinte visee, ou -1
+	void PaintPanel(uint8 Panel);                  // une piece, ou FJeepPaint::WholeCar
+	const FJeepPaint::FCoat& GetBrush() const { return Brush; }
+
 	// A deux, une action peut se faire chez celui qui a la main (voir OffroadShare.h).
 	void Answer(const FDeed& Deed, FDone& Done);   // ici, pour ce joueur
 	void Finish(const FDone& Done);                // la reponse a ma demande
 	bool IsWaiting() const { return Pending != 0; }
 	// Ce qu'on voit porter : numero dans le catalogue + 1, ou 0.
-	uint8 GetCarried() const { return Carried; }
+	uint16 GetCarried() const { return Carried; }
 
 	// Ce que E va toucher : le plus proche le long du regard.
-	enum class ETouch : uint8 { Nothing, Item, Door, Roof, Hood, Trunk, Flag };
+	enum class ETouch : uint8 { Nothing, Item, Door, Roof, Hood, Trunk, Flag, Show };
 	struct FTouch { ETouch What = ETouch::Nothing; uint8 Seat = 0; uint32 Uid = 0; };
 	FTouch Touching() const;
 
@@ -167,6 +177,7 @@ private:
 	bool Perform(const FDeed& Deed);
 	bool TakeFromGround(uint32 Uid);
 	bool PutDown();
+	bool TakeExhibit(int32 Index);
 	bool WorkRoof(uint32 Uid);
 	bool WorkAt(const FDeed& Deed);
 	offroad::WorkResult WorkOnPoint(const FWorkPoint& Point);
@@ -174,6 +185,10 @@ private:
 	bool RunLift();
 	bool RunJack();
 	bool OpenHood(bool bOpen);
+	bool PaintHere(uint8 Panel, uint8 Coat);
+	void PickTint(int32 Step);
+	void TurnFinish() { if (IsPainting()) { Brush.bMatte = !Brush.bMatte; } }
+	void PaintWhole() { if (IsPainting()) { PaintPanel(FJeepPaint::WholeCar); } }
 	bool MoveHere(const offroad::MoveOrder& Order);
 	void Noise(offroad::Hit Kind, const FVector& Where, double Volume);
 	// La ou est le joueur. Pour un ami, la ou il etait en demandant.
@@ -187,8 +202,8 @@ private:
 	double WalkOnGround(float DeltaSeconds);
 	void Fly(const class APlayerController& Player, float DeltaSeconds);
 	void EndFlight();
-	void FlyFaster() { if (bFlying) { FlyMs = FMath::Min(FlyMs * 1.25, 100.0); } }
-	void FlySlower() { if (bFlying) { FlyMs = FMath::Max(FlyMs / 1.25, 4.0); } }
+	void FlyFaster() { if (IsPainting()) { PickTint(1); } if (bFlying) { FlyMs = FMath::Min(FlyMs * 1.25, 100.0); } }
+	void FlySlower() { if (IsPainting()) { PickTint(-1); } if (bFlying) { FlyMs = FMath::Max(FlyMs / 1.25, 4.0); } }
 	void SwitchContainer();
 	void MouseDown();
 	void MouseUp();
@@ -212,9 +227,11 @@ private:
 	UPROPERTY(Replicated)
 	uint8 Number = 0;
 	UPROPERTY(Replicated)
-	uint8 Carried = 0;
+	uint16 Carried = 0;
 	uint8 ShownSeat = 0;
 	double AimedFar = 0.0;
+	int32 AimedShow = -1;                // la piece exposee que l'on regarde
+	double ReplaceUntil = -1.0;          // remplacer le moteur de l'etabli : il faut le dire deux fois
 	bool bActing = false;
 	FVector ActingAt = FVector::ZeroVector;
 	double ActingYaw = 0.0;
@@ -222,6 +239,8 @@ private:
 	uint16 Pending = 0, LastTicket = 0;  // une demande a la fois
 	offroad::WorkResult LastWork = offroad::WorkResult::Ok;
 	uint8 PaintedAs = 255;
+	bool bPainting = false;
+	FJeepPaint::FCoat Brush;             // ce qu'il y a dans le pistolet
 	double BodyDownCm = 0.0;
 	std::uint32_t HeldUid = 0;
 	FVector LastStep = FVector::ZeroVector;

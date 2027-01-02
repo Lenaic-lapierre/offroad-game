@@ -21,7 +21,7 @@ namespace offroad
 	enum class WorkResult : std::uint8_t
 	{
 		Ok, NothingToInstall, WrongPart, SlotTaken, SlotEmpty, HandsFull,
-		NeedsToolbox, NeedsJack, NeedsGarage, NeedsLift, NeedsLowered, NeedsEngineOut, DoesNotFit, Blocked
+		NeedsToolbox, NeedsJack, NeedsGarage, NeedsLift, NeedsLowered, NeedsEngineOut, DoesNotFit, NeedsWheel, Blocked
 	};
 	OFFROADSIM_API const char* Describe(WorkResult Result);
 
@@ -39,6 +39,9 @@ namespace offroad
 		double CylinderSum = 0.0;     // somme des cylindres, 1 par cylindre parfait
 		int Cylinders = 0;
 		double Health = 0.0;          // bloc et culasse
+		double Compression = 1.0;     // culasse
+		double BestRpm = 2200.0, SpreadRpm = 4200.0;
+		double LagS = 0.5;
 		double BreathingLps = 1.0;    // debit d'air possible, admission + echappement
 		double MaxBoostBar = 0.0;
 		double SpoolLps = 1.0;

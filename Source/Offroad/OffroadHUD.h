@@ -53,7 +53,11 @@ private:
 	// Qui est qui, et ou est l'ami qu'on a perdu de vue.
 	void DrawFriends(const AOffroadCharacter& Me);
 	void DrawOnFoot(AOffroadCharacter& Player);
+	// La fiche d'une piece : son nom, son etat, ce qu'elle change.
+	void DrawCard(const offroad::ItemSpec& Spec, double Condition, bool bEngine);
 	void DrawWorkshop(AOffroadCharacter& Player);
+	// Le nuancier de la jeep, a l'atelier.
+	void DrawPaint(const AOffroadCharacter& Player);
 	void DrawInventory();
 	void DrawMessages(AOffroadCharacter& Player);
 	void DrawItem(const offroad::Item& Object, double X, double Y, double W, double H, float Alpha = 1.0f);

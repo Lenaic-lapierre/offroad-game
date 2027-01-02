@@ -2,12 +2,13 @@
 #   Tests\play-test.ps1                     logique et physique, sans carte graphique
 #   Tests\play-test.ps1 -Images             avec captures d'ecran (utilise la carte graphique)
 #   Tests\play-test.ps1 -Images -Adapter 1  captures sur la deuxieme puce graphique, la carte reste libre
-#   Tests\play-test.ps1 -Parts garage       une seule partie : quete, boue, garage, montee, virage, commandes, sol, gue, paysage, son, bloc, reglages, relais, inviter, planche, voyage, vol, partie, reprise, ancienne, depart, piste, sentiers, effets, tonneaux, flaques, beton, bisses, style
-param([string[]]$Parts = @('quete', 'boue', 'garage', 'montee', 'virage', 'commandes', 'sol', 'gue', 'paysage', 'son', 'bloc', 'reglages', 'relais', 'inviter', 'planche', 'voyage', 'vol', 'partie', 'reprise', 'ancienne', 'depart', 'piste', 'sentiers', 'effets', 'tonneaux', 'flaques', 'beton', 'bisses', 'nuit', 'brume', 'torrents'), [switch]$Images, [int]$Adapter = -1, [int]$Height = 540, [int]$Together = 0, [string]$Views = '', [string]$Style = '', [switch]$Uncapped, [string]$More = '', [string]$Tag = '')   # Tag : pour lancer deux fois la meme partie en meme temps, chacune son journal
+#   Tests\play-test.ps1 -Parts garage       une seule partie : quete, boue, garage, montee, virage, commandes, sol, gue, paysage, son, bloc, reglages, relais, inviter, planche, voyage, vol, partie, reprise, ancienne, depart, piste, sentiers, effets, tonneaux, flaques, beton, bisses, style, voiture (la carrosserie en images), peinture, pieces
+param([string[]]$Parts = @('quete', 'boue', 'garage', 'montee', 'virage', 'commandes', 'sol', 'gue', 'paysage', 'son', 'bloc', 'reglages', 'relais', 'inviter', 'planche', 'voyage', 'vol', 'partie', 'reprise', 'ancienne', 'depart', 'piste', 'sentiers', 'effets', 'tonneaux', 'flaques', 'beton', 'bisses', 'nuit', 'brume', 'torrents', 'peinture', 'pieces'), [switch]$Images, [int]$Adapter = -1, [int]$Height = 540, [int]$Together = 0, [string]$Views = '', [string]$Style = '', [switch]$Uncapped, [string]$More = '', [string]$Tag = '')   # Tag : pour lancer deux fois la meme partie en meme temps, chacune son journal
 
 $root = Split-Path $PSScriptRoot -Parent
 $Parts = @($Parts -split ",")   # "a,b" arrive en un seul morceau depuis un autre terminal
-$engine = (Get-ItemProperty 'HKCU:\SOFTWARE\Epic Games\Unreal Engine\Builds').'5.8'
+$engine = (Get-ItemProperty 'HKCU:\SOFTWARE\Epic Games\Unreal Engine\Builds' -ErrorAction SilentlyContinue).'5.8'
+if (-not $engine) { $engine = (Get-ItemProperty 'HKLM:\SOFTWARE\EpicGames\Unreal Engine\5.8').InstalledDirectory }
 $editor = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
 $failed = $false
 
@@ -25,7 +26,9 @@ function Start-Part([string]$part) {
 	# Images : cadence limitee et petite taille, pour laisser la carte graphique aux autres.
 	# Le panneau de reglages n'existe qu'a l'image : toujours dessine, sur la puce du processeur.
 	$draw = $Images -or $part -in 'reglages', 'inviter'
-	$chip = if ($Adapter -lt 0 -and -not $Images) { 1 } else { $Adapter }
+	# Sans puce visible dans Windows, l'adaptateur 1 est un dessin sans carte, cent fois trop lent : on prend la carte.
+	$second = @(Get-CimInstance Win32_VideoController).Count -gt 1
+	$chip = if ($Adapter -lt 0 -and -not $Images) { [int]$second } else { $Adapter }
 	$render = if ($draw) { '-RenderOffscreen -Windowed -ExecCmds="t.MaxFPS 15"' + " -ResX=$([int]($Height * 16 / 9)) -ResY=$Height" } else { '-nullrhi -benchmark -fps=60' }
 	if ($draw -and $chip -ge 0) { $render += " -dpcvars=r.GraphicsAdapter=$chip" }
 	# Le son se calcule en temps reel, et reste muet : rien ne sort des haut-parleurs.
@@ -47,7 +50,7 @@ function Start-Part([string]$part) {
 		}
 	}
 	# La conduite se mesure sur un terrain d'essai, toujours le meme. Les autres parties jouent la vraie carte.
-	if ($part -notin 'voyage', 'vol', 'partie', 'reprise', 'ancienne', 'depart', 'piste', 'sentiers', 'effets', 'tonneaux', 'flaques', 'beton', 'bisses', 'nuit', 'brume', 'torrents', 'style', 'reglages') { $arguments += ' -OffroadTerrainEssai' }
+	if ($part -notin 'voyage', 'vol', 'partie', 'reprise', 'ancienne', 'depart', 'piste', 'sentiers', 'effets', 'tonneaux', 'flaques', 'beton', 'bisses', 'nuit', 'brume', 'torrents', 'style', 'reglages', 'voiture', 'pieces') { $arguments += ' -OffroadTerrainEssai' }
 	if ($Views) { $arguments += " -OffroadViews=$Views" }
 	if ($More) { $arguments += " $More" }
 	# Mesurer la fluidite : sans limite, a la taille de l'ecran.

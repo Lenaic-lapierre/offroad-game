@@ -12,8 +12,8 @@ namespace offroad
 {
 	namespace
 	{
-		// Wheel : cric ou pont. Under : par-dessous, sur le pont. Hoist : a la chaine, jeep au sol.
-		enum class Access { Wheel, Toolbox, Under, Hoist };
+		// Hand : a la main, n'importe ou. Wheel : cric ou pont. Corner : pareil, avec les outils. Under : par-dessous, sur le pont. Hoist : a la chaine, jeep au sol.
+		enum class Access { Hand, Wheel, Corner, Toolbox, Under, Hoist };
 
 		struct SlotRule
 		{
@@ -45,10 +45,18 @@ namespace offroad
 				{ "Amortisseur avant droit", ItemKind::Damper, Access::Under, 1.20, 0.60, { Slot::WheelFR } },
 				{ "Amortisseur arrière gauche", ItemKind::Damper, Access::Under, -1.20, 0.60, { Slot::WheelRL } },
 				{ "Amortisseur arrière droit", ItemKind::Damper, Access::Under, -1.20, 0.60, { Slot::WheelRR } },
-				{ "Roue avant gauche", ItemKind::Wheel, Access::Wheel, 1.20, 0.37, {} },
-				{ "Roue avant droite", ItemKind::Wheel, Access::Wheel, 1.20, 0.37, {} },
-				{ "Roue arrière gauche", ItemKind::Wheel, Access::Wheel, -1.20, 0.37, {} },
-				{ "Roue arrière droite", ItemKind::Wheel, Access::Wheel, -1.20, 0.37, {} },
+				{ "Roue avant gauche", ItemKind::Wheel, Access::Wheel, 1.20, 0.37, { Slot::ChainFL } },
+				{ "Roue avant droite", ItemKind::Wheel, Access::Wheel, 1.20, 0.37, { Slot::ChainFR } },
+				{ "Roue arrière gauche", ItemKind::Wheel, Access::Wheel, -1.20, 0.37, { Slot::ChainRL } },
+				{ "Roue arrière droite", ItemKind::Wheel, Access::Wheel, -1.20, 0.37, { Slot::ChainRR } },
+				{ "Frein avant gauche", ItemKind::Brake, Access::Corner, 1.20, 0.37, { Slot::WheelFL } },
+				{ "Frein avant droit", ItemKind::Brake, Access::Corner, 1.20, 0.37, { Slot::WheelFR } },
+				{ "Frein arrière gauche", ItemKind::Brake, Access::Corner, -1.20, 0.37, { Slot::WheelRL } },
+				{ "Frein arrière droit", ItemKind::Brake, Access::Corner, -1.20, 0.37, { Slot::WheelRR } },
+				{ "Chaîne avant gauche", ItemKind::Chain, Access::Hand, 1.20, 0.37, {} },
+				{ "Chaîne avant droite", ItemKind::Chain, Access::Hand, 1.20, 0.37, {} },
+				{ "Chaîne arrière gauche", ItemKind::Chain, Access::Hand, -1.20, 0.37, {} },
+				{ "Chaîne arrière droite", ItemKind::Chain, Access::Hand, -1.20, 0.37, {} },
 			} };
 			return Rules[static_cast<int>(Where)];
 		}
@@ -67,7 +75,7 @@ namespace offroad
 	SlotPoint SlotPosition(Slot Where)
 	{
 		const SlotRule& Rule = RuleOf(Where);
-		// Ressorts, amortisseurs et roues : pairs a gauche, impairs a droite.
+		// Tout ce qui est a un coin : pairs a gauche, impairs a droite.
 		const int I = static_cast<int>(Where);
 		const bool Corner = I >= static_cast<int>(Slot::SpringFL);
 		return { Rule.ForwardM, Corner ? (I % 2 == 0 ? -0.5 : 0.5) * tuning::TrackM : 0.0, Rule.UpM };
@@ -95,6 +103,7 @@ namespace offroad
 		case WorkResult::NeedsLowered: return "Repose la jeep au sol : le moteur sort par le haut";
 		case WorkResult::NeedsEngineOut: return "Il faut d'abord sortir le moteur";
 		case WorkResult::DoesNotFit: return "Cette pièce ne correspond pas à ce moteur";
+		case WorkResult::NeedsWheel: return "Une chaîne se met sur une roue, et il n'y en a pas ici";
 		case WorkResult::Blocked: return "Une autre pièce bloque l'accès";
 		}
 		return "";
@@ -138,6 +147,7 @@ namespace offroad
 			Put(SpringSlot(W), "ressort_origine");
 			Put(DamperSlot(W), "amortisseur_origine");
 			Put(WheelSlot(W), "roue_origine");
+			Put(BrakeSlot(W), "frein_origine");
 		}
 		return Car;
 	}
@@ -148,12 +158,11 @@ namespace offroad
 			const std::array<std::optional<Item>, SlotCount>& Parts)
 		{
 			const SlotRule& Rule = RuleOf(Where);
-			if (Rule.Needs == Access::Wheel && !Context.OnLift
-				&& Context.JackedWheel != static_cast<int>(Where) - static_cast<int>(Slot::WheelFL))
+			if ((Rule.Needs == Access::Wheel || Rule.Needs == Access::Corner) && !Context.OnLift && Context.JackedWheel != WheelOf(Where))
 			{
 				return WorkResult::NeedsJack;
 			}
-			if (Rule.Needs == Access::Toolbox && !Context.HasToolbox && !Context.InGarage)
+			if ((Rule.Needs == Access::Toolbox || Rule.Needs == Access::Corner) && !Context.HasToolbox && !Context.InGarage)
 			{
 				return WorkResult::NeedsToolbox;
 			}
@@ -194,6 +203,10 @@ namespace offroad
 		if (Target)
 		{
 			return WorkResult::SlotTaken;
+		}
+		if (Hand->Spec->Kind == ItemKind::Chain && !Part(WheelSlot(WheelOf(Where))))
+		{
+			return WorkResult::NeedsWheel;
 		}
 		const WorkResult AccessResult = CheckAccess(Where, Context, Parts);
 		if (AccessResult == WorkResult::Ok)
@@ -344,19 +357,20 @@ namespace offroad
 		if (SpeedMs > tuning::SuspensionHurtSpeed)
 		{
 			const double Wear = (SpeedMs - tuning::SuspensionHurtSpeed) * tuning::SuspensionWearPerMs;
-			SetCondition(DamperSlot(Wheel), ConditionOf(DamperSlot(Wheel)) - Wear);
-			SetCondition(SpringSlot(Wheel), ConditionOf(SpringSlot(Wheel)) - Wear * 0.5);
+			const auto Hurt = [this](Slot Where, double Amount) { if (const auto& Object = Part(Where)) { SetCondition(Where, Object->Condition - Amount / Object->Spec->Toughness); } };
+			Hurt(DamperSlot(Wheel), Wear);
+			Hurt(SpringSlot(Wheel), Wear * 0.5);
 		}
 	}
 
 	void Jeep::OnScrape(Slot Where, double ForceN, double DistanceM, const Soil& Ground)
 	{
-		if (ForceN < tuning::ScrapeMinForceN)
+		if (ForceN < tuning::ScrapeMinForceN || !Part(Where))
 		{
 			return;
 		}
 		const double WorkJ = ForceN * DistanceM * Ground.Sharpness;
-		SetCondition(Where, ConditionOf(Where) - WorkJ / tuning::ScrapeWorkToDestroyJ);
+		SetCondition(Where, ConditionOf(Where) - WorkJ / (tuning::ScrapeWorkToDestroyJ * Part(Where)->Spec->Toughness));
 	}
 
 	// --- Atelier ------------------------------------------------------------
@@ -433,8 +447,10 @@ namespace offroad
 			const std::optional<Item>& Object = Parts[I];
 			if (!Object)
 			{
+				if (Where >= Slot::ChainFL) { continue; }   // sans chaine, tout va bien
 				Report.Missing = true;
 				Report.State = "Absent";
+				if (Where >= Slot::BrakeFL) { Report.Effects.push_back("Cette roue ne freine plus"); }
 				if (Where == Slot::RearShaft) { Report.Effects.push_back("Roues arrière sans puissance : simple traction"); }
 				if (Where == Slot::FrontShaft) { Report.Effects.push_back("Roues avant sans puissance"); }
 				Reports.push_back(Report);
@@ -473,7 +489,19 @@ namespace offroad
 				}
 				else if (Kind == ItemKind::Wheel)
 				{
-					Report.Effects.push_back("Plus sensible aux crevaisons");
+					Report.Effects.push_back(WithPercent("Adhérence perdue : ", 1.0 - tuning::TyreHealth(C)));
+				}
+				else if (Kind == ItemKind::Brake)
+				{
+					Report.Effects.push_back(WithPercent("Freinage perdu : ", 1.0 - tuning::BrakeHealth(C)));
+				}
+				else if (Kind == ItemKind::Chain)
+				{
+					Report.Effects.push_back(C <= 0.0 ? std::string("Cassée : elle ne sert plus à rien") : WithPercent("Elle mord moins : ", 1.0 - tuning::ChainHealth(C)));
+				}
+				else if (Kind == ItemKind::Gearbox || Kind == ItemKind::FrontAxle || Kind == ItemKind::RearAxle)
+				{
+					Report.Effects.push_back(WithPercent("Puissance perdue en frottements : ", 1.0 - tuning::GearHealth(C)));
 				}
 			}
 			Reports.push_back(Report);

@@ -3,6 +3,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Offroad.h"
+#include "OffroadBodywork.h"
 #include "OffroadCharacter.h"
 #include "OffroadGarage.h"
 #include "OffroadItemActor.h"
@@ -193,6 +194,16 @@ void AOffroadLink::SendThings(FPeer* Only)
 	SendToAll(EMessage::Things, All);
 }
 
+void AOffroadLink::SendPaint(FPeer* Only)
+{
+	const TArray<uint8> Coats = Jeep->GetBodywork()->GetPaint().Write();
+	const Bytes Message(Coats.GetData(), Coats.GetData() + Coats.Num());
+	if (Only) { SendTo(*Only, EMessage::Paint, Message); return; }
+	if (Coats == SeenPaint) { return; }
+	SeenPaint = Coats;
+	SendToAll(EMessage::Paint, Message);
+}
+
 // --- Actions ------------------------------------------------------------------------
 
 bool AOffroadLink::CanPerform(const FDeed& Deed) const { return bHand && !(IsGuest() && Deed.HoldsJeep()); }
@@ -263,6 +274,16 @@ bool AOffroadLink::HandleShared(FPeer& From, EMessage Kind, const Bytes& Message
 		if (bHand) { return true; }
 		if (!IsGuest()) { SendToAll(Kind, Message, &From); }
 		return ReadThings(Message);
+
+	case EMessage::Paint:
+	{
+		if (bHand) { return true; }
+		if (!IsGuest()) { SendToAll(Kind, Message, &From); }
+		FJeepPaint Paint;
+		if (!Paint.Read(Message.data(), static_cast<int32>(Message.size()))) { return false; }
+		Jeep->GetBodywork()->SetPaint(Paint);
+		return true;
+	}
 
 	case EMessage::Deed:
 	{

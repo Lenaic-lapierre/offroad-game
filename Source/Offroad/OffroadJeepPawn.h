@@ -16,6 +16,7 @@
 #include "OffroadJeepPawn.generated.h"
 
 class AOffroadCharacter;
+class UOffroadBodywork;
 class UBoxComponent;
 class UCameraComponent;
 class USpringArmComponent;
@@ -62,7 +63,7 @@ public:
 	// --- Places. Le conducteur peut etre un joueur de ce PC ou d'un autre.
 	// Monter met le contact, descendre le coupe.
 	void SetDriver(AOffroadCharacter* InDriver);
-	void PlayDoor();
+	void PlayDoor(uint8 Seat);                     // le bruit, et la portiere de cette place qui s'ouvre
 	// Le joueur de ce PC est a bord : il voit depuis sa place, et ses touches vont a la jeep. Null : il descend.
 	void SetRider(APlayerController* Who, uint8 Seat);
 	APlayerController* GetRider() const { return Rider.Get(); }
@@ -100,7 +101,9 @@ public:
 	// Vitesse de rotation autour de la verticale, en rad/s.
 	double GetPhysicsAngularVelocityZ() const;
 	FVector PartLocation(offroad::Slot Where) const;
-	FVector EngineLocation() const { return GetActorTransform().TransformPosition(FVector(105, 0, 5)); }
+	UStaticMeshComponent* PartMesh(offroad::Slot Where) const { return PartMeshes[static_cast<int32>(Where)]; }
+	int32 EnginePartCount() const { return EngineParts.Num(); }
+	FVector EngineLocation() const { return EngineRoot ? EngineRoot->GetComponentLocation() : GetActorTransform().TransformPosition(FVector(105, 0, 9)); }
 	FVector TrunkLocation() const { return GetActorTransform().TransformPosition(FVector(-150, 0, 30)); }
 	FVector DoorLocation(uint8 Seat = 1) const { return GetActorTransform().TransformPosition(FVector(-10, Seat == 2 ? 110 : -110, 0)); }
 	void PlaceAt(const FVector& Ground, float YawDeg);
@@ -124,6 +127,7 @@ public:
 
 	void SetHoodOpen(bool bOpen) { bHoodOpen = bOpen; }
 	bool IsHoodOpen() const { return bHoodOpen; }
+	UOffroadBodywork* GetBodywork() const { return Bodywork; }
 	FVector HoodLocation() const { return GetActorTransform().TransformPosition(FVector(105, 0, 36)); }
 
 	// Boite manuelle.
@@ -157,6 +161,7 @@ public:
 	};
 	FWheelView GetWheel(int32 Index) const;
 	FVector WheelLow(int32 Index) const;      // la ou la roue touche le sol
+	FVector WheelTop(int32 Index) const;      // le haut du pneu, cote dehors : la ou l'on attache une chaine
 	FVector PipeLocation() const { return GetActorTransform().TransformPosition(FVector(-184, 40, -26)); }   // le bout de l'echappement
 	offroad::EngineSmoke ReadSmoke() const;
 	FVector GetHeadAt() const { return HeadAt; }   // de combien la tete du conducteur s'est deplacee, en metres
@@ -225,12 +230,15 @@ private:
 	TArray<TObjectPtr<USceneComponent>> WheelPivots;
 	UPROPERTY()
 	TArray<TObjectPtr<USceneComponent>> WheelSpinners;
+	// Une piece dessinee par emplacement, comme offroad::Slot. Vide s'il manque.
 	UPROPERTY()
-	TArray<TObjectPtr<UStaticMeshComponent>> Axles;
+	TArray<TObjectPtr<UStaticMeshComponent>> PartMeshes;
+	uint32 PartForms[offroad::SlotCount] = {};     // ce qui est dessine la : type de piece et forme
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> RearShaftMesh;
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> FrontShaftMesh;
+	TArray<TObjectPtr<UStaticMeshComponent>> EngineParts;
+	uint32 EngineLook = 0;
+	void RefreshParts();
+	void PoseParts();                              // ce qui bouge avec la suspension
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> PipeMeshes;
 	UPROPERTY()
@@ -254,6 +262,9 @@ public:
 	std::atomic<int32> Clunks = 0;     // pour les essais : trop de bruits de choc fatiguent
 private:
 	double RubPause = 0.0;
+	void TellWear(double DeltaTime);               // chaine cassee, freins trop chauds
+	bool bWasChained[offroad::WheelCount] = {};
+	double HotPause = 0.0, LinkPause = 0.0;
 	bool bWasDrowned = false;
 
 	EHold Hold = EHold::None;
@@ -284,6 +295,8 @@ private:
 	TObjectPtr<USceneComponent> SteeringWheel;
 	UPROPERTY()
 	TObjectPtr<UOffroadLamps> Lamps;
+	UPROPERTY()
+	TObjectPtr<UOffroadBodywork> Bodywork;
 
 	bool bHoodOpen = false;
 	bool bEngineHidden = false;
@@ -291,7 +304,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<USceneComponent> HoodPivot;
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> EngineMesh;
+	TObjectPtr<USceneComponent> EngineRoot;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> JackMesh;
 
